@@ -1,0 +1,18 @@
+# deps
+node_modules/
+# secrets
+.env
+.env.*
+!.env.example
+# hinkal sdk cache + live POC output (contains viewing keys)
+.hinkal-cache*.json
+poc/.hinkal-cache*.json
+poc/poc-live-result-*.json
+# build / os
+.next/
+dist/
+*.log
+!docs/evidence/*.log
+.DS_Store
+# bundles
+*.bundle

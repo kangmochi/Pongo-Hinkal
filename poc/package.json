@@ -1,0 +1,21 @@
+{
+  "name": "pongo-poc",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "poc:readonly": "tsx src/poc-readonly.ts",
+    "poc:dryrun": "tsx src/poc-dryrun.ts",
+    "poc:live": "tsx src/poc-live.ts"
+  },
+  "dependencies": {
+    "@hinkal/common": "^0.4.2",
+    "dotenv": "^18.0.10",
+    "ethers": "^6.18.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}

@@ -1,0 +1,29 @@
+  wallet: 0xaedbe88637010790D369fc49A44Fa1e555CAde73
+[A] unsigned deposit (shield)…
+  native.to: 0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4
+  native.value: 1000000000000000
+  usdt.to: 0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4
+  usdt.selector: 0x50fe69df
+[B] fee quote private_send batch (2 recipients)…
+{
+  feeToken: '0x0000000000000000000000000000000000000000',
+  flatFee: 41800000000000n,
+  variableRate: 25n
+}
+  fee.privateSend: {"feeToken":"0x0000000000000000000000000000000000000000","flatFee":"41800000000000","variableRate":"25"}
+[C] fee quote private_transfer…
+{
+  feeToken: '0x0000000000000000000000000000000000000000',
+  flatFee: 41800000000000n,
+  variableRate: 25n
+}
+  fee.transfer: {"feeToken":"0x0000000000000000000000000000000000000000","flatFee":"41800000000000","variableRate":"25"}
+[D] unsigned depositForOther (Mode B2)…
+  dfo.to: 0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4
+  dfo.selector: 0x50fe69df
+  dfo.recipientInfoParts: 6
+[E] checkSendTransactionStatus with a bogus scheduleId…
+  status.error: Request failed with status code 500
+  maxUsdGuard: 5
+
+DRY-RUN DONE — nothing was sent on-chain.
