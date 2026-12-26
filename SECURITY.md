@@ -2,8 +2,10 @@
 
 ## Supported versions
 
-The `main` branch receives security fixes. Pongo is currently a hackathon MVP undergoing pre-mainnet
-security audit (Stage 4); do not deploy with an unfunded or unreviewed production treasury key.
+The `main` branch receives security fixes. Pongo is currently a hackathon MVP whose Stage 4 audit findings
+(F-01…F-18) were remediated in code (see `docs/STAGE4-AUDIT-FIXES.md`); the live mainnet payout (Stage 5) is
+NO-GO until the retest matrix passes against a deployed preview with durable PostgreSQL and an explicit go.
+Do not deploy with an unfunded or unreviewed production treasury key.
 
 ## Reporting a vulnerability
 
