@@ -1,0 +1,32 @@
+PASS  health: adapter mock
+PASS  create program 201
+PASS  duplicate slug → 409
+PASS  list programs includes new one
+PASS  bad report body → 400 VALIDATION_ERROR
+PASS  SHIELDED_BALANCE tanpa recipientInfoRaw → 400
+PASS  submit reports (A + B raw recipientInfo kept as-is)
+PASS  triage tanpa role header → 403
+PASS  FINANCE START_TRIAGE → 403
+PASS  SECURITY_LEAD START_TRIAGE → TRIAGING
+PASS  EMBARGO tanpa releaseAt → 400
+PASS  EMBARGO dengan releaseAt → EMBARGOED
+PASS  RELEASE sebelum releaseAt → 409 EMBARGO_NOT_OVER
+PASS  setelah releaseAt lewat → READY & payable
+PASS  EARLY_RELEASE SECURITY_LEAD → 403
+PASS  EARLY_RELEASE FINANCE + alasan → READY
+PASS  payout oleh SECURITY_LEAD → 403
+PASS  Mode A payout (1 report) → PENDING + scheduleId
+PASS  double payout report sama → 409 ALREADY_PAID
+PASS  report SHIELDED_BALANCE juga boleh Mode A (alamat publik)
+PASS  poll 4x → COMPLETED + txHash
+PASS  report r1 → PAID setelah payout completed
+PASS  Mode B untuk report PUBLIC_ROUTING → 409 RECIPIENT_INFO_REQUIRED
+PASS  Mode B1 PRIVATE_TRANSFER → COMPLETED + txHash
+PASS  report B1 → PAID
+PASS  Mode B2 DEPOSIT_FOR_OTHER + txCompletionTime → COMPLETED
+PASS  budget accounting: committed 270, remaining 130
+PASS  payout LOW (10) masih masuk budget sisa 80
+PASS  approval_logs tercatat (3 aksi sukses, role+address)
+PASS  REJECT report yang sudah masuk payout → 409 REPORT_IN_PAYOUT
+
+E2E OK — 30 assertions passed

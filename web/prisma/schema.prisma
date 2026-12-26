@@ -1,0 +1,69 @@
+// Pongo — Prisma schema (Tahap 2)
+// SQLite untuk MVP/hackathon; ganti provider ke "postgresql" saat deploy.
+// Semua angka token disimpan sebagai string desimal (wei) agar aman untuk bigint.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Program {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  ownerWallet      String
+  scopeJson        String // string[] kontrak/asset dalam scope, mis. [{name,address,url}]
+  rewardTiersJson  String // {"CRITICAL":"5000000000000000000000", ...} satuan terkecil token
+  allocatedBudget  String // budget total bounty pool, satuan terkecil token
+  tokenAddress     String // 0x55d3...7955 (USDT BSC) / 0x0000... (native)
+  chainId          Int      @default(56)
+  status           String   @default("ACTIVE") // ACTIVE | PAUSED | CLOSED
+  createdAt        DateTime @default(now())
+  reports          Report[]
+}
+
+model Report {
+  id              String   @id @default(cuid())
+  programId       String
+  program         Program  @relation(fields: [programId], references: [id])
+  title           String
+  severity        String // CRITICAL | HIGH | MEDIUM | LOW
+  pocSummary      String
+  payoutMode      String // PUBLIC_ROUTING | SHIELDED_BALANCE
+  recipientAddress String // alamat publik penerima (Mode A) — wajib diisi
+  recipientInfoRaw String? // string Hinkal recipientInfo apa adanya (Mode B)
+  status          String   @default("SUBMITTED") // SUBMITTED | TRIAGING | EMBARGOED | READY | PAID | REJECTED
+  releaseAt       DateTime? // embargo deadline (app-layer)
+  payoutId        String?
+  createdAt       DateTime @default(now())
+}
+
+model Payout {
+  id                String   @id @default(cuid())
+  programId         String
+  reportIdsJson     String // string[]
+  recipientsJson    String // [{address?, recipientInfoRaw?, amount}] — nominal per penerima tidak pernah bocor publik
+  totalAmount       String
+  tokenAddress      String
+  chainId           Int      @default(56)
+  mode              String // PRIVATE_SEND_BATCH | PRIVATE_TRANSFER | DEPOSIT_FOR_OTHER
+  txCompletionTime  DateTime?
+  depositTxHash     String?
+  scheduleId        String?
+  txHash            String?
+  status            String   @default("CREATED") // CREATED | PENDING | COMPLETED | FAILED
+  createdAt         DateTime @default(now())
+}
+
+model ApprovalLog {
+  id           String   @id @default(cuid())
+  entityId     String // id report/payout yang terdampak
+  actorRole    String // SECURITY_LEAD | FINANCE
+  actorAddress String?
+  action       String
+  timestamp    DateTime @default(now())
+}

@@ -13,6 +13,11 @@ poc/poc-live-result-*.json
 dist/
 *.log
 !docs/evidence/*.log
+next-env.d.ts
+*.tsbuildinfo
+# sqlite
+*.db
+*.db-journal
 .DS_Store
 # bundles
 *.bundle

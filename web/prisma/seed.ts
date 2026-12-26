@@ -1,0 +1,46 @@
+import "dotenv/config";
+import { PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+const U = 10n ** 18n;
+const USDT = "0x55d398326f99059fF775485246999027B3197955";
+const addr = (n: number) => "0x" + String(n).padStart(40, "0");
+
+// 2 showcase listings supaya direktori hidup (blueprint Goal 2)
+const programs = [
+  {
+    name: "KopiSwap DEX",
+    slug: "kopiswap-dex",
+    ownerWallet: addr(1001),
+    scopeJson: JSON.stringify([
+      { name: "KopiSwap Router", address: addr(2001) },
+      { name: "KopiSwap Vault", address: addr(2002) },
+    ]),
+    rewardTiersJson: JSON.stringify({ CRITICAL: (5000n * U).toString(), HIGH: (2000n * U).toString(), MEDIUM: (500n * U).toString(), LOW: (100n * U).toString() }),
+    allocatedBudget: (25000n * U).toString(),
+    tokenAddress: USDT,
+  },
+  {
+    name: "Aurora Lending",
+    slug: "aurora-lending",
+    ownerWallet: addr(1002),
+    scopeJson: JSON.stringify([{ name: "Aurora Pool", address: addr(2003) }]),
+    rewardTiersJson: JSON.stringify({ CRITICAL: (10000n * U).toString(), HIGH: (4000n * U).toString(), MEDIUM: (1000n * U).toString(), LOW: (250n * U).toString() }),
+    allocatedBudget: (40000n * U).toString(),
+    tokenAddress: USDT,
+  },
+];
+
+async function main() {
+  for (const p of programs) {
+    await prisma.program.upsert({ where: { slug: p.slug }, create: p, update: {} });
+    console.log("seeded program", p.slug);
+  }
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());
