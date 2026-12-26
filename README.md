@@ -1,7 +1,7 @@
 # Pongo — Confidential Web3 Bug Bounty & Security Payout (BNB Chain × Hinkal)
 
 Repo ini adalah working repo Pongo untuk **BNB Privacy Hackathon — Track Hinkal**.
-Tahap sekarang: **Tahap 2 — Backend & Logic Web** selesai (Tahap 1 riset & POC juga selesai; live tx ditunda ke Tahap 5).
+Tahap sekarang: **Tahap 3 — UI/UX** selesai (Tahap 1 riset & POC dan Tahap 2 backend juga selesai; live tx ditunda ke Tahap 5).
 
 ## Isi repo
 
@@ -11,6 +11,9 @@ Tahap sekarang: **Tahap 2 — Backend & Logic Web** selesai (Tahap 1 riset & POC
 | `docs/RESEARCH-HINKAL.md` | Riset integrasi Hinkal (SDK 0.4.2, alamat BSC, pemetaan fitur→method, risiko) |
 | `docs/STAGE1-POC.md` | Hasil & bukti POC Hinkal |
 | `docs/STAGE2-BACKEND.md` | Skema DB, aturan triage/embargo/payout, referensi API, bukti verifikasi |
+| `docs/STAGE3-UI.md` | Halaman UI, sistem visual zine, penyesuaian dari prompt, bukti UI smoke |
+| `docs/DESIGN-BRIEF.md` | Brief desain (adaptasi prompt HUNTBOOK → Pongo) |
+| `docs/shots/` | Screenshot desktop 1440px & mobile 390px |
 | `docs/evidence/` | Log nyata: `poc-readonly.log`, `poc-dryrun.log`, `stage2-api-e2e.log` |
 | `docs/hinkal-sdk-docs.md` | Salinan docs SDK Hinkal untuk referensi offline |
 | `poc/` | Kode POC Hinkal (TypeScript): `poc-readonly.ts`, `poc-dryrun.ts`, `poc-live.ts` |
@@ -24,6 +27,12 @@ Tahap sekarang: **Tahap 2 — Backend & Logic Web** selesai (Tahap 1 riset & POC
 - [x] Calldata unsigned: `deposit`, `depositForOther`; fee quote via `getFeeStructure`.
 - [x] Pemetaan: `private_send` → `depositAndWithdraw` + `checkSendTransactionStatus`; `private_transfer` → `transfer`.
 - [ ] Transaksi live BNB mainnet (ditunda ke Tahap 5, butuh wallet treasury berisi dana).
+
+### Tahap 3 — UI/UX (selesai)
+- [x] 4 halaman blueprint: `/` (landing + explore + create program), `/programs/[id]` (scope, tiers, submit report), `/dashboard` (triage queue + drawer role actions + payout executor + poll tracker), `/audit` (viewing key verifier).
+- [x] Gaya zine/marker: kertas krem + grid, border tinta, hard shadow, palet lime/butter/coral/sky, font Archivo Black + Space Grotesk + JetBrains Mono, doodle SVG, logo gorilla Pongo.
+- [x] Panel Privacy Model & Limits, footer Network status, Leaderboard dummy (sementara, sesuai instruksi).
+- [x] Terverifikasi: 15 unit test, 30 assertion E2E API, 11/11 UI smoke via Chrome CDP, screenshot 1440px & 390px.
 
 ### Tahap 2 — Backend & Logic Web (selesai)
 - [x] Prisma schema: `Program`, `Report`, `Payout`, `ApprovalLog` (angka = string wei).

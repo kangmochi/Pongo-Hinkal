@@ -1,0 +1,163 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { usePongo } from "./PongoProvider";
+import { apiCall, fmtUnits } from "./ui";
+
+const TIER_DESC: Record<string, string> = {
+  CRITICAL: "Direct loss of funds / protocol insolvency",
+  HIGH: "Conditional loss of funds or theft",
+  MEDIUM: "Limited impact, griefing, temporary DoS",
+  LOW: "Minor / informational",
+};
+
+export function SubmitReportForm({
+  programId,
+  tiers,
+}: {
+  programId: string;
+  tiers: Record<string, string>;
+}) {
+  const router = useRouter();
+  const { toast } = usePongo();
+  const severities = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].filter((s) => tiers[s]);
+  const [title, setTitle] = useState("");
+  const [severity, setSeverity] = useState(severities[1] ?? severities[0] ?? "HIGH");
+  const [poc, setPoc] = useState("");
+  const [mode, setMode] = useState<"PUBLIC_ROUTING" | "SHIELDED_BALANCE">("PUBLIC_ROUTING");
+  const [recipient, setRecipient] = useState("");
+  const [info, setInfo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ id: string } | null>(null);
+
+  const submit = async () => {
+    setErr(null);
+    setDone(null);
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        title: title.trim(),
+        severity,
+        pocSummary: poc.trim(),
+        payoutMode: mode,
+        recipientAddress: recipient.trim(),
+      };
+      if (info.trim()) body.recipientInfoRaw = info.trim();
+      const res = await apiCall<{ report: { id: string } }>(`/api/programs/${programId}/reports`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      setDone({ id: res.report.id });
+      toast("ok", "Report terkirim — status SUBMITTED");
+      setTitle("");
+      setPoc("");
+      setInfo("");
+      router.refresh();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="zcard p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2 mb-4">
+        <h3 className="font-display text-2xl">Submit a report</h3>
+        <span className="stamp stamp-butter">PoC goes to triage</span>
+      </div>
+
+      <div className="grid gap-3">
+        <label>
+          <span className="zlabel">Vulnerability title</span>
+          <input className="zinput" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Reentrancy in withdraw() drains pool" maxLength={140} />
+        </label>
+
+        <div>
+          <span className="zlabel">Severity</span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {severities.map((s) => {
+              const active = severity === s;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSeverity(s)}
+                  className={`zcard shadow-none! rounded-lg! px-2 py-2 text-left transition-all ${active ? "shadow-hard-xs! -translate-x-0.5 -translate-y-0.5" : "opacity-70"}`}
+                >
+                  <span className={`pill ${s === "CRITICAL" ? "pill-critical" : s === "HIGH" ? "pill-high" : s === "MEDIUM" ? "pill-medium" : "pill-low"}`}>{s}</span>
+                  <p className="font-mono text-[11px] font-bold mt-1">{fmtUnits(tiers[s] ?? "0", 18, 0)} USDT</p>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[12px] text-ink/70 mt-1.5">{TIER_DESC[severity]}</p>
+        </div>
+
+        <label>
+          <span className="zlabel">PoC summary (langkah reproduksi, dampak)</span>
+          <textarea className="zinput min-h-[110px]" value={poc} onChange={(e) => setPoc(e.target.value)} placeholder="1. Deploy attacker contract… 2. Call withdraw() with…" maxLength={20000} />
+        </label>
+
+        <div>
+          <span className="zlabel">Payout destination</span>
+          <div className="grid sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setMode("PUBLIC_ROUTING")}
+              className={`zcard shadow-none! rounded-lg! p-3 text-left ${mode === "PUBLIC_ROUTING" ? "bg-lime/50! shadow-hard-xs! -translate-x-0.5 -translate-y-0.5" : "opacity-75"}`}
+            >
+              <p className="font-display text-sm">MODE A · FRESH PUBLIC ADDRESS</p>
+              <p className="text-[12px] mt-1 leading-snug">Payout lewat private_send batch ke alamat publik BNB. Pakai alamat baru yang belum terhubung ke identitas kamu.</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("SHIELDED_BALANCE")}
+              className={`zcard shadow-none! rounded-lg! p-3 text-left ${mode === "SHIELDED_BALANCE" ? "bg-lime/50! shadow-hard-xs! -translate-x-0.5 -translate-y-0.5" : "opacity-75"}`}
+            >
+              <p className="font-display text-sm">MODE B · HINKAL SHIELDED</p>
+              <p className="text-[12px] mt-1 leading-snug">Dana masuk private balance Hinkal kamu (private_transfer / depositForOther) — saldo akhir tidak terlihat publik.</p>
+            </button>
+          </div>
+        </div>
+
+        <label>
+          <span className="zlabel">{mode === "PUBLIC_ROUTING" ? "Recipient public address (BNB)" : "Recipient public address (fallback / identitas)"}</span>
+          <input className="zinput font-mono text-[13px]" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="0x…" />
+        </label>
+
+        {mode === "SHIELDED_BALANCE" && (
+          <label>
+            <span className="zlabel">Hinkal recipientInfoRaw — paste mentah, jangan di-trim</span>
+            <textarea
+              className="zinput min-h-[64px] font-mono text-[11px]"
+              value={info}
+              onChange={(e) => setInfo(e.target.value)}
+              placeholder="0x…,123…,456…,789…,1011…,0x…"
+            />
+            <p className="text-[12px] text-ink/70 mt-1">
+              Ambil dari <code className="font-mono">hinkal.getRecipientInfo()</code> di app Hinkal kamu. Format 5–6 komponen dipisah koma; Pongo menyimpan string ini apa adanya.
+            </p>
+          </label>
+        )}
+
+        {err && <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-coral/25">✕ {err}</p>}
+        {done && (
+          <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-lime">
+            ✓ Report tersimpan — ID <span className="font-mono">{done.id}</span> (status SUBMITTED). Pantau di Dashboard.
+          </p>
+        )}
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <p className="font-mono text-[10px] text-ink/60 uppercase tracking-wide hidden sm:block">Report ID dibuat otomatis</p>
+          <button className="zbtn zbtn-lime" disabled={busy} onClick={submit}>
+            {busy ? "SUBMITTING…" : "SUBMIT REPORT →"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

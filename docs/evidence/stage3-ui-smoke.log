@@ -1,0 +1,13 @@
+PASS  dashboard loads
+PASS  READY report checkboxes rendered (2)
+PASS  checkbox selects report (1 selected)
+PASS  Mode A payout executed from UI → PENDING + scheduleId
+PASS  POLL STATUS updates payout to COMPLETED
+PASS  row click opens report drawer
+PASS  FINANCE START_TRIAGE ditolak (toast error)
+PASS  SECURITY_LEAD START_TRIAGE berhasil
+PASS  program page opens from landing
+PASS  submit report via UI berhasil (status SUBMITTED)
+PASS  audit verify viewing key → KEY ACCEPTED + ledger
+
+UI SMOKE: 11/11 passed
