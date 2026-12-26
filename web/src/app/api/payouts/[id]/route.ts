@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { handle } from "@/lib/http";
-import { prisma } from "@/lib/db";
-import { notFound } from "@/lib/errors";
+import { getPayout } from "@/lib/services";
+import { sessionFromRequest } from "@/lib/auth";
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const { id } = await ctx.params;
-    const payout = await prisma.payout.findUnique({ where: { id } });
-    if (!payout) throw notFound("PAYOUT_NOT_FOUND", `payout ${id} not found`);
-    return NextResponse.json({ payout });
+    const session = await sessionFromRequest(req);
+    return NextResponse.json({ payout: await getPayout(id, session) });
   });
 }

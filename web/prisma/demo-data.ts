@@ -1,7 +1,8 @@
 import "dotenv/config";
+import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 
-/** Showcase reports + 1 completed payout so the UI looks alive. Idempotent: returns early once reports exist. */
+/** Showcase reports (with Finder/Triager split example) + 1 completed payout. Idempotent. */
 const prisma = new PrismaClient();
 const U = 10n ** 18n;
 const INFO =
@@ -11,6 +12,10 @@ const INFO =
   "cd".repeat(32);
 
 const addr = (n: number) => "0x" + String(n).padStart(40, "0");
+
+function chainHash(prevHash: string | null, e: { entityId: string; actorRole: string; actorAddress: string | null; action: string }, iso: string): string {
+  return createHash("sha256").update([prevHash ?? "GENESIS", e.entityId, e.actorRole, e.actorAddress ?? "", e.action, iso].join("|")).digest("hex");
+}
 
 async function main() {
   const coin = await prisma.program.findUniqueOrThrow({ where: { slug: "coinswap-dex" } });
@@ -24,114 +29,116 @@ async function main() {
     }
   }
 
+  const coinTiers = JSON.parse(coin.rewardTiersJson) as Record<string, string>;
+  const auroraTiers = JSON.parse(aurora.rewardTiersJson) as Record<string, string>;
   const now = Date.now();
-  const reports: {
+
+  type DemoReport = {
     programId: string;
+    reporterAddress: string;
     title: string;
     severity: string;
     pocSummary: string;
-    payoutMode: string;
-    recipientAddress: string;
-    recipientInfoRaw?: string | null;
+    payoutMode: "PUBLIC_ROUTING" | "SHIELDED_BALANCE";
+    recipientAddress?: string;
+    recipientInfoRaw?: string;
     status: string;
-    releaseAt?: Date | null;
-  }[] = [
+    releaseAt?: Date;
+    tiers: Record<string, string>;
+    split?: { triagerAddress: string; triagerBps: number };
+  };
+
+  const reports: DemoReport[] = [
     {
-      programId: coin.id,
-      title: "Reentrancy in withdraw() drains vault",
-      severity: "CRITICAL",
-      pocSummary:
-        "1. Attacker deploys a contract whose fallback calls withdraw() again.\n2. Deposit 1 USDT, call withdraw().\n3. Vault updates state after the transfer -> balance drained 2x in a single tx.",
-      payoutMode: "SHIELDED_BALANCE",
-      recipientAddress: addr(501),
-      recipientInfoRaw: INFO,
-      status: "READY",
-      releaseAt: new Date(now - 3600_000),
+      programId: coin.id, reporterAddress: addr(601), tiers: coinTiers, severity: "CRITICAL", status: "READY", releaseAt: new Date(now - 3600_000),
+      title: "Reentrancy in withdraw() drains vault", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO,
+      pocSummary: "1. Attacker deploys a contract whose fallback calls withdraw() again.\n2. Deposit 1 USDT, call withdraw().\n3. Vault updates state after the transfer -> balance drained 2x in a single tx.",
     },
     {
-      programId: coin.id,
-      title: "Price manipulation in getAmountOut()",
-      severity: "HIGH",
+      programId: coin.id, reporterAddress: addr(602), tiers: coinTiers, severity: "HIGH", status: "EMBARGOED", releaseAt: new Date(now + 36 * 3600_000),
+      title: "Price manipulation in getAmountOut()", payoutMode: "PUBLIC_ROUTING", recipientAddress: addr(502),
       pocSummary: "A flash-swap reserve imbalance makes getAmountOut() return a zero price before reserves are updated.",
-      payoutMode: "PUBLIC_ROUTING",
-      recipientAddress: addr(502),
-      status: "EMBARGOED",
-      releaseAt: new Date(now + 36 * 3600_000),
     },
     {
-      programId: coin.id,
-      title: "Missing slippage check on swapExactETHForTokens",
-      severity: "MEDIUM",
+      programId: coin.id, reporterAddress: addr(603), tiers: coinTiers, severity: "MEDIUM", status: "PAID", releaseAt: new Date(now - 72 * 3600_000),
+      title: "Missing slippage check on swapExactETHForTokens", payoutMode: "PUBLIC_ROUTING", recipientAddress: addr(503),
       pocSummary: "amountOutMin is not validated when path length > 2, so a sandwich attack is feasible.",
-      payoutMode: "PUBLIC_ROUTING",
-      recipientAddress: addr(503),
-      status: "PAID",
-      releaseAt: new Date(now - 72 * 3600_000),
     },
     {
-      programId: coin.id,
-      title: "Front-running on the router multicall",
-      severity: "HIGH",
+      programId: coin.id, reporterAddress: addr(604), tiers: coinTiers, severity: "HIGH", status: "SUBMITTED",
+      title: "Front-running on the router multicall", payoutMode: "PUBLIC_ROUTING", recipientAddress: addr(504),
       pocSummary: "No default deadline; a transaction can be held and executed after the price moves.",
-      payoutMode: "PUBLIC_ROUTING",
-      recipientAddress: addr(504),
-      status: "SUBMITTED",
     },
     {
-      programId: aurora.id,
-      title: "Oracle stale-price check missing",
-      severity: "CRITICAL",
+      programId: aurora.id, reporterAddress: addr(605), tiers: auroraTiers, severity: "CRITICAL", status: "EMBARGOED", releaseAt: new Date(now + 18 * 3600_000),
+      title: "Oracle stale-price check missing", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO,
       pocSummary: "The Chainlink heartbeat is not checked; a stale price is used for liquidation so healthy positions can be liquidated.",
-      payoutMode: "SHIELDED_BALANCE",
-      recipientAddress: addr(505),
-      recipientInfoRaw: INFO,
-      status: "EMBARGOED",
-      releaseAt: new Date(now + 18 * 3600_000),
     },
     {
-      programId: aurora.id,
-      title: "Rounding error in interest accrual",
-      severity: "MEDIUM",
+      programId: aurora.id, reporterAddress: addr(606), tiers: auroraTiers, severity: "MEDIUM", status: "TRIAGING",
+      title: "Rounding error in interest accrual", payoutMode: "PUBLIC_ROUTING", recipientAddress: addr(506),
       pocSummary: "Repeated round-downs let a borrower pay zero interest on a small recurring loan.",
-      payoutMode: "PUBLIC_ROUTING",
-      recipientAddress: addr(506),
-      status: "TRIAGING",
     },
     {
-      programId: aurora.id,
-      title: "Reentrancy on liquidation callbacks",
-      severity: "HIGH",
+      programId: aurora.id, reporterAddress: addr(607), tiers: auroraTiers, severity: "HIGH", status: "READY", releaseAt: new Date(now - 1800_000),
+      title: "Reentrancy on liquidation callbacks", payoutMode: "PUBLIC_ROUTING", recipientAddress: addr(507),
       pocSummary: "Liquidation calls the receiver hook before removing collateral from storage.",
-      payoutMode: "PUBLIC_ROUTING",
-      recipientAddress: addr(507),
-      status: "READY",
-      releaseAt: new Date(now - 1800_000),
+      split: { triagerAddress: addr(707), triagerBps: 2000 },
     },
     {
-      programId: aurora.id,
-      title: "Griefing via donation to an empty reserve",
-      severity: "LOW",
+      programId: aurora.id, reporterAddress: addr(608), tiers: auroraTiers, severity: "LOW", status: "SUBMITTED",
+      title: "Griefing via donation to an empty reserve", payoutMode: "PUBLIC_ROUTING", recipientAddress: addr(508),
       pocSummary: "Donating 1 wei to an empty reserve makes share-price rounding revert for the first depositor.",
-      payoutMode: "PUBLIC_ROUTING",
-      recipientAddress: addr(508),
-      status: "SUBMITTED",
     },
   ];
 
-  const created: Record<string, string> = {};
+  const created: Record<string, { id: string; tier: bigint }> = {};
   for (const r of reports) {
-    const rec = await prisma.report.create({ data: r });
-    created[r.title] = rec.id;
+    const tier = BigInt(r.tiers[r.severity]);
+    const rec = await prisma.report.create({
+      data: {
+        programId: r.programId,
+        reporterAddress: r.reporterAddress,
+        title: r.title,
+        severity: r.severity,
+        pocSummary: r.pocSummary,
+        payoutMode: r.payoutMode,
+        recipientAddress: r.recipientAddress ?? null,
+        recipientInfoRaw: r.recipientInfoRaw ?? null,
+        status: r.status,
+        releaseAt: r.releaseAt ?? null,
+      },
+    });
+    if (r.split) {
+      const tri = (tier * BigInt(r.split.triagerBps)) / 10000n;
+      await prisma.rewardAllocation.createMany({
+        data: [
+          { reportId: rec.id, role: "FINDER", amount: (tier - tri).toString(), recipientAddress: r.recipientAddress ?? null },
+          { reportId: rec.id, role: "TRIAGER", amount: tri.toString(), recipientAddress: r.split.triagerAddress },
+        ],
+      });
+    } else {
+      await prisma.rewardAllocation.create({
+        data: {
+          reportId: rec.id,
+          role: "FINDER",
+          amount: tier.toString(),
+          recipientAddress: r.recipientAddress ?? null,
+          recipientInfoRaw: r.recipientInfoRaw ?? null,
+        },
+      });
+    }
+    created[r.title] = { id: rec.id, tier };
   }
 
-  // Completed payout for the PAID report (Mode A batch, 1 recipient)
-  const paidId = created["Missing slippage check on swapExactETHForTokens"];
+  // Completed payout for the PAID report (Mode A, 1 allocation completed)
+  const paid = created["Missing slippage check on swapExactETHForTokens"];
+  const alloc = await prisma.rewardAllocation.findFirstOrThrow({ where: { reportId: paid.id } });
   const payout = await prisma.payout.create({
     data: {
       programId: coin.id,
-      reportIdsJson: JSON.stringify([paidId]),
-      recipientsJson: JSON.stringify([{ reportId: paidId, address: addr(503), amount: (500n * U).toString() }]),
-      totalAmount: (500n * U).toString(),
+      reportIdsJson: JSON.stringify([paid.id]),
+      totalAmount: alloc.amount,
       tokenAddress: coin.tokenAddress,
       chainId: 56,
       mode: "PRIVATE_SEND_BATCH",
@@ -139,16 +146,22 @@ async function main() {
       scheduleId: "demo-schedule-" + Date.now(),
       txHash: "0x" + "22".repeat(32),
       status: "COMPLETED",
+      items: {
+        create: [{ allocationId: alloc.id, recipientAddress: alloc.recipientAddress, amount: alloc.amount, status: "COMPLETED", txHash: "0x" + "22".repeat(32) }],
+      },
     },
   });
-  await prisma.report.update({ where: { id: paidId }, data: { payoutId: payout.id } });
+  await prisma.report.update({ where: { id: paid.id }, data: { payoutId: payout.id } });
 
-  // Sample approval log for the first EMBARGOED report
-  const embId = created["Price manipulation in getAmountOut()"];
-  for (const [i, action] of ["START_TRIAGE", "EMBARGO"].entries()) {
-    await prisma.approvalLog.create({
-      data: { entityId: embId, actorRole: "SECURITY_LEAD", actorAddress: addr(9001), action, timestamp: new Date(now - (2 - i) * 3600_000) },
-    });
+  // Hash-chained approval log for the first EMBARGOED report
+  const embId = created["Price manipulation in getAmountOut()"].id;
+  let prevHash: string | null = null;
+  for (const action of ["REPORT_SUBMITTED", "START_TRIAGE", "EMBARGO"]) {
+    const timestamp = new Date(now - 3600_000);
+    const entry = { entityId: embId, actorRole: action === "REPORT_SUBMITTED" ? "USER" : "SECURITY_LEAD", actorAddress: action === "REPORT_SUBMITTED" ? addr(602) : addr(9001), action };
+    const hash = chainHash(prevHash, entry, timestamp.toISOString());
+    await prisma.approvalLog.create({ data: { ...entry, timestamp, prevHash, hash } });
+    prevHash = hash;
   }
   console.log("demo data created:", Object.keys(created).length, "reports + 1 completed payout");
 }

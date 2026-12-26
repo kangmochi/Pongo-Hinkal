@@ -1,169 +1,200 @@
 /**
- * E2E API check - run against a live Pongo server.
+ * E2E API check against a live Pongo server (run scripts/run-e2e.sh or set env yourself):
+ *   SECURITY_LEAD_ADDRESSES=<lead addr> FINANCE_ADDRESSES=<fin addr> SESSION_SECRET=... HINKAL_ADAPTER=mock
  * Usage: BASE_URL=http://127.0.0.1:3100 npx tsx scripts/e2e-api.ts
  */
-const BASE = process.env.BASE_URL || "http://127.0.0.1:3000";
+import { ethers } from "ethers";
+
+const BASE = process.env.BASE_URL || "http://127.0.0.1:3100";
 const U = 10n ** 18n;
 const ADDR = (n: number) => "0x" + String(n).padStart(40, "0");
-const INFO = "0x" + "ab".repeat(32) + ",1,2,3,4,0x" + "cd".repeat(32);
+const INFO = "0x" + "ab".repeat(32) + ",14847369783492892467297983767730553951791464737637759207378058580115432820957,13132125066896414938316284181053821534187897586305174797637313629970650026612,20146238087643491460632078134466494409649274206235892056339027903884813138818,0x" + "cd".repeat(32);
+const LEAD_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+const FIN_PK = "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a";
 
 let pass = 0;
 function ok(cond: boolean, label: string, extra?: unknown) {
   if (!cond) {
     console.error(`FAIL  ${label}`, extra ?? "");
-    process.exitCode = 1;
     throw new Error(`assertion failed: ${label}`);
   }
   pass++;
   console.log(`PASS  ${label}`);
 }
 
-async function api(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+type Res = { status: number; json: any };
+async function api(method: string, path: string, body?: unknown, token?: string): Promise<Res> {
   const res = await fetch(BASE + path, {
     method,
-    headers: { "content-type": "application/json", ...headers },
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
   let json: any = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = text;
-  }
+  try { json = JSON.parse(text); } catch { json = text; }
   return { status: res.status, json };
 }
-
-const LEAD = { "x-actor-role": "SECURITY_LEAD", "x-actor-address": ADDR(9001) };
-const FIN = { "x-actor-role": "FINANCE", "x-actor-address": ADDR(9002) };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function triage(id: string, body: unknown, headers: Record<string, string>) {
-  return api("PATCH", `/api/reports/${id}/triage`, body, headers);
+async function signIn(wallet: { address: string; signMessage(m: string): Promise<string> }): Promise<{ token: string; role: string; address: string }> {
+  const address = wallet.address;
+  const n = await api("POST", "/api/auth/nonce", { address });
+  if (n.status !== 200) throw new Error(`nonce failed: ${JSON.stringify(n.json)}`);
+  const signature = await wallet.signMessage(n.json.message);
+  const v = await api("POST", "/api/auth/verify", { address, nonce: n.json.nonce, signature });
+  if (v.status !== 200) throw new Error(`verify failed: ${JSON.stringify(v.json)}`);
+  return { token: v.json.token, role: v.json.role, address: v.json.address };
 }
 
 async function main() {
-  const slug = `e2e-${Date.now()}`;
+  const lead = new ethers.Wallet(LEAD_PK);
+  const fin = new ethers.Wallet(FIN_PK);
+  const user = ethers.Wallet.createRandom();
+  const other = ethers.Wallet.createRandom();
+  const recipient = ethers.Wallet.createRandom();
+
   const h = await api("GET", "/api/health");
-  ok(h.status === 200 && h.json.hinkalAdapter === "mock", "health: adapter mock", h.json);
+  ok(h.status === 200 && h.json.hinkalAdapter === "mock", "health: mock adapter", h.json);
 
-  // ---- program ----
-  const cp = await api("POST", "/api/programs", {
-    name: "E2E Protocol",
-    slug,
-    ownerWallet: ADDR(1),
-    scope: [{ name: "E2E Pool", address: ADDR(2) }],
-    rewardTiers: { CRITICAL: (500n * U).toString(), HIGH: (200n * U).toString(), MEDIUM: (50n * U).toString(), LOW: (10n * U).toString() },
-    allocatedBudget: (400n * U).toString(),
-  });
-  ok(cp.status === 201 && cp.json.program.id, "create program 201", cp.json);
+  // ---------- F-01: auth ----------
+  ok((await api("POST", "/api/programs", { name: "NoAuth", slug: "no-auth-" + Date.now() })).status === 401, "mutating route without session → 401");
+  ok((await api("PATCH", "/api/reports/whatever/triage", { action: "START_TRIAGE" }, "forged-token")).status === 401, "forged bearer token rejected");
+  const forged = await fetch(BASE + "/api/reports/whatever/triage", { method: "PATCH", headers: { "content-type": "application/json", "x-actor-role": "SECURITY_LEAD" }, body: JSON.stringify({ action: "START_TRIAGE" }) });
+  ok(forged.status === 401, "forged x-actor-role header ignored → 401");
+
+  const leadS = await signIn(lead);
+  ok(leadS.role === "SECURITY_LEAD", "allowlisted lead wallet signs in as SECURITY_LEAD", leadS);
+  const finS = await signIn(fin);
+  ok(finS.role === "FINANCE", "allowlisted finance wallet signs in as FINANCE", finS);
+  const userS = await signIn(user);
+  ok(userS.role === "USER", "non-allowlisted wallet signs in as USER", userS);
+  const otherS = await signIn(other);
+
+  // replay + wrong signature
+  const n2 = await api("POST", "/api/auth/nonce", { address: user.address });
+  const sig2 = await other.signMessage(n2.json.message);
+  const wrongSig = await api("POST", "/api/auth/verify", { address: user.address, nonce: n2.json.nonce, signature: sig2 });
+  ok(wrongSig.status === 401 && wrongSig.json.code === "SIGNATURE_INVALID", "signature by wrong wallet rejected", wrongSig.json);
+  const goodSig = await api("POST", "/api/auth/verify", { address: user.address, nonce: n2.json.nonce, signature: await user.signMessage(n2.json.message) });
+  ok(goodSig.status === 200, "nonce + valid signature accepted");
+  const replay = await api("POST", "/api/auth/verify", { address: user.address, nonce: n2.json.nonce, signature: await user.signMessage(n2.json.message) });
+  ok(replay.status === 401 && replay.json.code === "NONCE_USED", "replayed nonce rejected", replay.json);
+
+  const me = await api("GET", "/api/auth/session", undefined, leadS.token);
+  ok(me.json.role === "SECURITY_LEAD" && me.json.address === lead.address.toLowerCase(), "session endpoint returns server-side role");
+
+  // ---------- F-07: ownership + activation ----------
+  const slug = `e2e-${Date.now()}`;
+  const cp = await api("POST", "/api/programs", { name: "E2E Protocol", slug, scope: [{ name: "E2E Pool", address: ADDR(2) }], rewardTiers: { CRITICAL: (500n * U).toString(), HIGH: (200n * U).toString(), MEDIUM: (50n * U).toString(), LOW: (10n * U).toString() }, allocatedBudget: (400n * U).toString(), ownerWallet: ADDR(999) }, userS.token);
+  ok(cp.status === 201 && cp.json.program.ownerWallet === user.address.toLowerCase(), "program owner = signed-in wallet (client-supplied ownerWallet ignored)", cp.json);
+  ok(cp.json.program.status === "PENDING_FUNDING", "new program starts PENDING_FUNDING");
   const programId = cp.json.program.id;
-  const dup = await api("POST", "/api/programs", {
-    name: "Dup", slug, ownerWallet: ADDR(1), scope: [{ name: "x" }],
-    rewardTiers: { CRITICAL: "1", HIGH: "1", MEDIUM: "1", LOW: "1" }, allocatedBudget: "100",
-  });
-  ok(dup.status === 409 && dup.json.code === "SLUG_TAKEN", "duplicate slug → 409", dup.json);
-  const lp = await api("GET", "/api/programs");
-  ok(lp.status === 200 && lp.json.programs.some((p: any) => p.id === programId && p.reportCount === 0), "list programs includes new one");
+  ok((await api("POST", "/api/programs", { name: "Dup", slug, scope: [{ name: "x" }], rewardTiers: { CRITICAL: "1", HIGH: "1", MEDIUM: "1", LOW: "1" }, allocatedBudget: "100" }, userS.token)).status === 409, "duplicate slug → 409");
 
-  // ---- reports ----
-  const submit = (payload: Record<string, unknown>) =>
-    api("POST", `/api/programs/${programId}/reports`, {
-      title: "Reentrancy in withdraw()",
-      pocSummary: "Full reproduction steps are written here, at least 20 characters long.",
-      recipientAddress: ADDR(50),
-      ...payload,
-    });
+  const submit = (token: string, payload: Record<string, unknown>) => api("POST", `/api/programs/${programId}/reports`, { title: "Reentrancy in withdraw()", pocSummary: "Full reproduction steps are written here, at least 20 characters long.", ...payload }, token);
+  ok((await submit(userS.token, { severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: user.address })).status === 409, "report on PENDING_FUNDING program → 409");
+  ok((await api("POST", `/api/programs/${programId}/activate`, {}, otherS.token)).status === 403, "non-owner cannot activate program");
+  const act = await api("POST", `/api/programs/${programId}/activate`, {}, userS.token);
+  ok(act.status === 200 && act.json.program.status === "ACTIVE", "owner activates program (mock mode)");
 
-  const badReport = await api("POST", `/api/programs/${programId}/reports`, { title: "x", severity: "HIGH", pocSummary: "short", payoutMode: "PUBLIC_ROUTING", recipientAddress: "0x123" },);
-  ok(badReport.status === 400 && badReport.json.code === "VALIDATION_ERROR", "bad report body → 400 VALIDATION_ERROR", badReport.json);
+  ok((await submit(otherS.token, { severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address })).status === 201, "PUBLIC_ROUTING with own address → 201");
+  const noProof = await submit(userS.token, { severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: ADDR(4242) });
+  ok(noProof.status === 403 && noProof.json.code === "RECIPIENT_PROOF_REQUIRED", "recipient != session without signature → 403 RECIPIENT_PROOF_REQUIRED", noProof.json);
+  const title = "Reentrancy in withdraw()";
+  const msg = ["Pongo payout recipient", `Program: ${programId}`, `Recipient: ${recipient.address.toLowerCase()}`, `Title: ${title}`].join("\n");
+  const recipientSig = await recipient.signMessage(msg);
+  const withProof = await api("POST", `/api/programs/${programId}/reports`, { title, pocSummary: "Full reproduction steps are written here, at least 20 characters long.", severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: recipient.address, recipientSignature: recipientSig }, userS.token);
+  ok(withProof.status === 201, "recipient != session with valid recipientSignature → 201", withProof.json);
+  ok((await submit(userS.token, { severity: "LOW", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO, recipientAddress: user.address })).status === 400, "SHIELDED_BALANCE with a public address → 400");
+  ok((await submit(userS.token, { severity: "LOW", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO + " " })).status === 400, "recipientInfoRaw with whitespace → 400");
+  const okShielded = await submit(userS.token, { severity: "LOW", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO });
+  ok(okShielded.status === 201 && okShielded.json.report.recipientAddress === null, "valid SHIELDED_BALANCE report stores info only (no public address)", okShielded.json);
+  ok((await submit(userS.token, { severity: "LOW", payoutMode: "PUBLIC_ROUTING", recipientAddress: user.address })).status === 201, "public LOW report submitted");
 
-  const badModeB = await submit({ severity: "HIGH", payoutMode: "SHIELDED_BALANCE" });
-  ok(badModeB.status === 400 && /recipientInfoRaw/.test(badModeB.json.error), "SHIELDED_BALANCE without recipientInfoRaw → 400", badModeB.json);
+  // ---------- F-02/F-15/F-16: DTO sanitisation ----------
+  const pubList = await api("GET", "/api/reports");
+  ok(pubList.status === 200 && pubList.json.reports.length > 0, "public report list reachable");
+  ok(pubList.json.reports.every((r: any) => r.pocSummary === undefined && r.recipientInfoRaw === undefined && r.recipientAddress === undefined), "public report list omits pocSummary / recipient fields");
+  const staffList = await api("GET", "/api/reports", undefined, leadS.token);
+  ok(staffList.json.reports.some((r: any) => typeof r.pocSummary === "string"), "staff report list includes pocSummary");
 
-  const r1 = (await submit({ severity: "HIGH", payoutMode: "PUBLIC_ROUTING" })).json.report;
-  const r2 = (await submit({ severity: "LOW", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO })).json.report;
-  const rPublicB = (await submit({ severity: "MEDIUM", payoutMode: "PUBLIC_ROUTING", recipientAddress: ADDR(51) })).json.report;
-  ok(r1.status === "SUBMITTED" && r2.recipientInfoRaw === INFO, "submit reports (A + B raw recipientInfo kept as-is)");
+  const reportsAll = staffList.json.reports.filter((r: any) => r.programId === programId);
+  const rHigh = reportsAll.find((r: any) => r.title === "Reentrancy in withdraw()" && r.status === "SUBMITTED");
+  const rB = reportsAll.find((r: any) => r.payoutMode === "SHIELDED_BALANCE");
+  ok(!!rHigh && !!rB, "reports located");
 
-  // ---- triage report 1: normal flow with embargo ----
-  ok((await triage(r1.id, { action: "START_TRIAGE" }, {})).status === 403, "triage without role header → 403");
-  ok((await triage(r1.id, { action: "START_TRIAGE" }, FIN)).status === 403, "FINANCE START_TRIAGE → 403");
-  ok((await triage(r1.id, { action: "START_TRIAGE" }, LEAD)).json.report.status === "TRIAGING", "SECURITY_LEAD START_TRIAGE → TRIAGING");
-  ok((await triage(r1.id, { action: "EMBARGO" }, LEAD)).json.code === "VALIDATION_ERROR", "EMBARGO without releaseAt → 400");
-  const rel1 = new Date(Date.now() + 2000).toISOString();
-  ok((await triage(r1.id, { action: "EMBARGO", releaseAt: rel1 }, LEAD)).json.report.status === "EMBARGOED", "EMBARGO with releaseAt → EMBARGOED");
-  ok((await triage(r1.id, { action: "RELEASE" }, LEAD)).json.code === "EMBARGO_NOT_OVER", "RELEASE sebelum releaseAt → 409 EMBARGO_NOT_OVER");
-  await sleep(2300);
-  const rel1res = await triage(r1.id, { action: "RELEASE" }, LEAD);
-  ok(rel1res.json.report.status === "READY" && rel1res.json.report.embargo.payable === true, "after releaseAt passes → READY & payable");
+  // ---------- triage ----------
+  ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "START_TRIAGE" }, userS.token)).status === 403, "USER cannot triage");
+  ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "START_TRIAGE" }, finS.token)).status === 403, "FINANCE cannot START_TRIAGE");
+  ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "START_TRIAGE" }, leadS.token)).json.report.status === "TRIAGING", "SECURITY_LEAD START_TRIAGE");
+  ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "EMBARGO" }, leadS.token)).json.code === "VALIDATION_ERROR", "EMBARGO without releaseAt → 400");
+  const rel1 = new Date(Date.now() + 1500).toISOString();
+  const emb = await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "EMBARGO", releaseAt: rel1, severity: "HIGH" }, leadS.token);
+  ok(emb.status === 200 && emb.json.report.status === "EMBARGOED", "SECURITY_LEAD sets final severity + EMBARGO", emb.json);
+  const pubEmb = await api("GET", `/api/reports/${rHigh.id}`);
+  ok(pubEmb.json.report.embargoed === true && pubEmb.json.report.title === undefined && pubEmb.json.report.pocSummary === undefined, "anonymous GET of embargoed report reveals only id/status", pubEmb.json);
+  const progPub = await api("GET", `/api/programs/${programId}`);
+  const embRow = progPub.json.program.reports.find((r: any) => r.id === rHigh.id);
+  ok(embRow && embRow.title === undefined && embRow.pocSummary === undefined, "public program page data hides embargoed report metadata", embRow);
+  ok(progPub.json.program.payouts.every((p: any) => p.recipientsJson === undefined && p.scheduleId === undefined), "public program payouts omit recipientsJson/scheduleId");
+  ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "RELEASE" }, leadS.token)).json.code === "EMBARGO_NOT_OVER", "RELEASE before releaseAt → 409");
+  await sleep(1700);
+  ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "RELEASE" }, leadS.token)).json.report.status === "READY", "RELEASE after releaseAt → READY");
 
-  // ---- triage report 2: early release requires FINANCE + reason ----
-  await triage(r2.id, { action: "START_TRIAGE" }, LEAD);
-  await triage(r2.id, { action: "EMBARGO", releaseAt: new Date(Date.now() + 3600_000).toISOString() }, LEAD);
-  ok((await triage(r2.id, { action: "EARLY_RELEASE", reason: "patch is live on mainnet" }, LEAD)).status === 403, "EARLY_RELEASE SECURITY_LEAD → 403");
-  ok((await triage(r2.id, { action: "EARLY_RELEASE", reason: "patch is live on mainnet" }, FIN)).json.report.status === "READY", "EARLY_RELEASE FINANCE + alasan → READY");
+  // ---------- F-06/F-14: split allocations + mode compatibility ----------
+  ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (190n * U).toString(), recipientAddress: ADDR(4242) }] }, leadS.token)).json.code === "ALLOCATION_SUM_MISMATCH", "split sum != tier → 409 ALLOCATION_SUM_MISMATCH");
+  ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (100n * U).toString(), recipientAddress: ADDR(4242) }, { role: "FINDER", amount: (100n * U).toString(), recipientAddress: ADDR(4242) }] }, leadS.token)).json.code === "DUPLICATE_ROLE", "duplicate split role → 409");
+  const split = await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (160n * U).toString(), recipientAddress: ADDR(4242) }, { role: "TRIAGER", amount: (40n * U).toString(), recipientAddress: ADDR(9001) }] }, leadS.token);
+  ok(split.status === 200 && split.json.allocations.length === 2, "80/20 Finder + Triager split saved", split.json);
+  ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (200n * U).toString(), recipientAddress: ADDR(4242) }] }, finS.token)).status === 403, "FINANCE cannot set allocations");
 
-  // ---- payout guards ----
-  ok((await api("POST", "/api/payouts", { programId, reportIds: [r1.id], mode: "PRIVATE_SEND_BATCH" }, LEAD)).status === 403, "payout oleh SECURITY_LEAD → 403");
-  const payPartial = await api("POST", "/api/payouts", { programId, reportIds: [r1.id], mode: "PRIVATE_SEND_BATCH" }, FIN);
-  ok(payPartial.status === 201 && payPartial.json.payout.status === "PENDING" && /^mock-/.test(payPartial.json.payout.scheduleId), "Mode A payout (1 report) → PENDING + scheduleId", payPartial.json);
-  ok((await api("POST", "/api/payouts", { programId, reportIds: [r1.id], mode: "PRIVATE_SEND_BATCH" }, FIN)).json.code === "ALREADY_PAID", "double payout on same report → 409 ALREADY_PAID");
-  const modeBMismatch = await api("POST", "/api/payouts", { programId, reportIds: [r2.id], mode: "PRIVATE_SEND_BATCH" }, FIN);
-  ok(modeBMismatch.status === 201, "SHIELDED_BALANCE report can also use Mode A (public address)", modeBMismatch.json);
+  // triage the shielded report to READY
+  await api("PATCH", `/api/reports/${rB.id}/triage`, { action: "START_TRIAGE" }, leadS.token);
+  await api("PATCH", `/api/reports/${rB.id}/triage`, { action: "EMBARGO", releaseAt: new Date(Date.now() + 800).toISOString(), severity: "LOW" }, leadS.token);
+  await sleep(1000);
+  await api("PATCH", `/api/reports/${rB.id}/triage`, { action: "RELEASE" }, leadS.token);
 
-  // ---- poll Mode A to completion ----
+  ok((await api("POST", "/api/payouts", { programId, reportIds: [rB.id], mode: "PRIVATE_SEND_BATCH" }, leadS.token)).status === 403, "SECURITY_LEAD cannot execute payout");
+  ok((await api("POST", "/api/payouts", { programId, reportIds: [rB.id], mode: "PRIVATE_SEND_BATCH" }, finS.token)).json.code === "MODE_MISMATCH", "SHIELDED report via Mode A → 409 MODE_MISMATCH");
+  ok((await api("POST", "/api/payouts", { programId, reportIds: [rHigh.id], mode: "PRIVATE_TRANSFER" }, finS.token)).json.code === "MODE_MISMATCH", "PUBLIC report via Mode B → 409 MODE_MISMATCH");
+
+  // ---------- F-04/F-05: payout, idempotency, receipts ----------
+  const payA = await api("POST", "/api/payouts", { programId, reportIds: [rHigh.id], mode: "PRIVATE_SEND_BATCH" }, finS.token);
+  ok(payA.status === 201 && payA.json.payout.status === "PENDING" && payA.json.payout.items.length === 2, "Mode A payout: PENDING with 2 split items", payA.json);
+  ok((await api("POST", "/api/payouts", { programId, reportIds: [rHigh.id], mode: "PRIVATE_SEND_BATCH" }, finS.token)).json.code === "ALREADY_PAID", "second payout for the same allocation → 409 (idempotent guard)");
   let poll: any;
-  for (let i = 0; i < 4; i++) poll = await api("POST", `/api/payouts/${payPartial.json.payout.id}/poll`);
-  ok(poll.json.payout.status === "COMPLETED" && /^0x[0-9a-f]{64}$/.test(poll.json.payout.txHash), "poll 4x → COMPLETED + txHash", poll.json);
-  ok((await api("GET", `/api/reports/${r1.id}`)).json.report.status === "PAID", "report r1 → PAID after payout completed");
+  for (let i = 0; i < 4; i++) poll = await api("POST", `/api/payouts/${payA.json.payout.id}/poll`, undefined, finS.token);
+  ok(poll.json.payout.status === "COMPLETED" && poll.json.payout.items.every((x: any) => x.status === "COMPLETED"), "poll 4x → all items COMPLETED + payout COMPLETED", poll.json);
+  ok((await api("GET", `/api/reports/${rHigh.id}`, undefined, leadS.token)).json.report.status === "PAID", "report PAID only after all split items completed");
 
-  // ---- Mode B1 (PRIVATE_TRANSFER) ----
-  await triage(rPublicB.id, { action: "START_TRIAGE" }, LEAD);
-  await triage(rPublicB.id, { action: "EMBARGO", releaseAt: new Date(Date.now() + 1000).toISOString() }, LEAD);
-  await sleep(1200);
-  await triage(rPublicB.id, { action: "RELEASE" }, LEAD);
-  ok((await api("POST", "/api/payouts", { programId, reportIds: [rPublicB.id], mode: "PRIVATE_TRANSFER" }, FIN)).json.code === "RECIPIENT_INFO_REQUIRED", "Mode B on a PUBLIC_ROUTING report → 409 RECIPIENT_INFO_REQUIRED");
+  const payB = await api("POST", "/api/payouts", { programId, reportIds: [rB.id], mode: "DEPOSIT_FOR_OTHER" }, finS.token);
+  ok(payB.status === 201 && payB.json.payout.status === "PENDING" && payB.json.payout.items[0].status === "SENT", "Mode B payout: PENDING with item SENT (tx hash only)", payB.json);
+  ok((await api("GET", `/api/reports/${rB.id}`, undefined, leadS.token)).json.report.status === "READY", "Mode B report NOT PAID from tx hash alone");
+  const poll1 = await api("POST", `/api/payouts/${payB.json.payout.id}/poll`, undefined, finS.token);
+  ok(poll1.json.payout.status === "PENDING", "Mode B poll 1: receipt confirmations < required → still PENDING", poll1.json);
+  const poll2 = await api("POST", `/api/payouts/${payB.json.payout.id}/poll`, undefined, finS.token);
+  ok(poll2.json.payout.status === "COMPLETED", "Mode B poll 2: receipt confirmed → COMPLETED", poll2.json);
+  ok((await api("GET", `/api/reports/${rB.id}`, undefined, leadS.token)).json.report.status === "PAID", "Mode B report PAID after receipt verification");
 
-  const rb2 = (await submit({ severity: "LOW", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO })).json.report;
-  await triage(rb2.id, { action: "START_TRIAGE" }, LEAD);
-  await triage(rb2.id, { action: "EMBARGO", releaseAt: new Date(Date.now() + 1000).toISOString() }, LEAD);
-  await sleep(1200);
-  await triage(rb2.id, { action: "RELEASE" }, LEAD);
-  const payB1 = await api("POST", "/api/payouts", { programId, reportIds: [rb2.id], mode: "PRIVATE_TRANSFER" }, FIN);
-  ok(payB1.status === 201 && payB1.json.payout.status === "COMPLETED" && /^0x/.test(payB1.json.payout.txHash), "Mode B1 PRIVATE_TRANSFER → COMPLETED + txHash", payB1.json);
-  ok((await api("GET", `/api/reports/${rb2.id}`)).json.report.status === "PAID", "report B1 → PAID");
+  const pubPayout = await api("GET", `/api/payouts/${payA.json.payout.id}`);
+  ok(pubPayout.json.payout.items === undefined && pubPayout.json.payout.scheduleId === undefined, "anonymous payout detail omits items and scheduleId");
+  const staffPayout = await api("GET", `/api/payouts/${payA.json.payout.id}`, undefined, finS.token);
+  ok(Array.isArray(staffPayout.json.payout.items) && !!staffPayout.json.payout.scheduleId, "staff payout detail includes items + scheduleId");
 
-  // ---- Mode B2 (DEPOSIT_FOR_OTHER) ----
-  const rb3 = (await submit({ severity: "MEDIUM", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO })).json.report;
-  await triage(rb3.id, { action: "START_TRIAGE" }, LEAD);
-  await triage(rb3.id, { action: "EMBARGO", releaseAt: new Date(Date.now() + 1000).toISOString() }, LEAD);
-  await sleep(1200);
-  await triage(rb3.id, { action: "RELEASE" }, LEAD);
-  const payB2 = await api("POST", "/api/payouts", { programId, reportIds: [rb3.id], mode: "DEPOSIT_FOR_OTHER", txCompletionTime: new Date(Date.now() + 3600_000).toISOString() }, FIN);
-  ok(payB2.status === 201 && payB2.json.payout.status === "COMPLETED" && payB2.json.payout.txCompletionTime, "Mode B2 DEPOSIT_FOR_OTHER + txCompletionTime → COMPLETED", payB2.json);
-
-  // ---- budget + approval logs ----
+  // budget
   const detail = await api("GET", `/api/programs/${programId}`);
-  const b = detail.json.program.budget;
-  // r1 HIGH=200, r2 LOW=10, rb2 LOW=10, rb3 MEDIUM=50 => 270; rPublicB cancelled (not counted)
-  ok(b.committed === (270n * U).toString() && b.remaining === (130n * U).toString(), "budget accounting: committed 270, remaining 130", b);
+  const committed = BigInt(detail.json.program.budget.committed);
+  ok(committed === 210n * U, "budget committed = 200 (split) + 10 (shielded)", detail.json.program.budget);
 
-  const rr = (await submit({ severity: "LOW", payoutMode: "PUBLIC_ROUTING" })).json.report;
-  await triage(rr.id, { action: "START_TRIAGE" }, LEAD);
-  await triage(rr.id, { action: "EMBARGO", releaseAt: new Date(Date.now() + 1000).toISOString() }, LEAD);
-  await sleep(1200);
-  await triage(rr.id, { action: "RELEASE" }, LEAD);
-  const over = await api("POST", "/api/payouts", { programId, reportIds: [rr.id], mode: "PRIVATE_SEND_BATCH" }, FIN); // LOW=10, remaining 80 → OK
-  ok(over.status === 201, "LOW payout (10) still fits the remaining budget of 80", over.json);
-  const detail2 = await api("GET", `/api/reports/${r1.id}`);
-  ok(detail2.json.report.approvalLogs.length === 3 && detail2.json.report.approvalLogs[0].actorRole === "SECURITY_LEAD", "approval_logs recorded (3 successful actions, role+address)", detail2.json.report.approvalLogs);
-  const rej = await triage(rr.id, { action: "REJECT" }, LEAD);
-  ok(rej.status === 409 && rej.json.code === "REPORT_IN_PAYOUT", "REJECT a report already in a payout → 409 REPORT_IN_PAYOUT", rej.json);
+  // ---------- F-08/F-09: audit ----------
+  ok((await api("GET", "/api/audit?viewingKey=0x" + "ab".repeat(32))).status === 405, "GET /api/audit?viewingKey=... no longer exists (405)");
+  ok((await api("POST", "/api/audit", { viewingKey: "0x" + "0".repeat(64) })).status === 400, "all-zero viewing key rejected");
+  const audit = await api("POST", "/api/audit", { viewingKey: "0x" + "ab".repeat(32) });
+  ok(audit.status === 200 && audit.json.state === "FORMAT_VALID" && audit.json.balancesVerified === false && audit.json.initialized === false, "mock audit returns FORMAT_VALID (never 'accepted/verified')", audit.json);
+
+  console.log(`\nE2E OK — ${pass} assertions passed`);
 }
-main()
-  .then(() => console.log(`\nE2E OK — ${pass} assertions passed`))
-  .catch((e) => {
-    console.error("E2E FAILED:", e.message);
-    process.exit(1);
-  });
+main().catch((e) => {
+  console.error("E2E FAILED:", e.message);
+  process.exit(1);
+});

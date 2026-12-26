@@ -5,12 +5,15 @@ import { KeyIcon, ShieldLockIcon } from "@/components/Doodles";
 import { apiCall, fmtUnits, timeAgo } from "@/components/ui";
 
 type AuditResult = {
-  chainId: number;
+  state: "FORMAT_VALID" | "BALANCES_VERIFIED";
+  formatValid: boolean;
+  initialized: boolean;
+  balancesVerified: boolean;
   adapter: string;
-  viewingKeyAccepted: boolean;
+  chainId: number;
   note: string | null;
   privateBalances: { chainId: number; token: string; balance: string }[];
-  balanceError: string | null;
+  error: string | null;
   publicPayoutLedger: {
     id: string;
     programId: string;
@@ -36,9 +39,17 @@ export default function AuditPage() {
       setErr("Viewing key must be 0x + 64 hex chars (32 bytes)");
       return;
     }
+    if (/^0x0{64}$/.test(key.trim())) {
+      setErr("All-zero key is not a valid viewing key");
+      return;
+    }
     setBusy(true);
     try {
-      const res = await apiCall<AuditResult>(`/api/audit?viewingKey=${encodeURIComponent(key.trim())}`);
+      const res = await apiCall<AuditResult>("/api/audit", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ viewingKey: key.trim() }),
+      });
       setResult(res);
     } catch (e) {
       setErr((e as Error).message);
@@ -46,6 +57,8 @@ export default function AuditPage() {
       setBusy(false);
     }
   };
+
+  const verified = result?.balancesVerified === true;
 
   return (
     <div>
@@ -58,7 +71,7 @@ export default function AuditPage() {
             </h1>
             <p className="mt-3 text-[15px] leading-relaxed">
               For tax or internal audit, share a <b>viewing key</b> (Hinkal nullifying key) — never your private key.
-              A read-only session can read private balances but <b>cannot spend</b> funds.
+              A read-only session can read private balances but <b>cannot spend</b> funds. The key is sent in the POST body, never in a URL.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -70,20 +83,11 @@ export default function AuditPage() {
         <div className="zcard p-4 sm:p-5 mt-6 max-w-[820px]">
           <label>
             <span className="zlabel">Viewing key (nullifying key, 0x + 64 hex)</span>
-            <input
-              className="zinput font-mono text-[13px]"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder="0x…"
-              spellCheck={false}
-              autoComplete="off"
-            />
+            <input className="zinput font-mono text-[13px]" value={key} onChange={(e) => setKey(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
           </label>
           <div className="flex flex-wrap items-center gap-2 mt-3">
-            <button className="zbtn zbtn-lime" onClick={verify} disabled={busy}>
-              {busy ? "VERIFYING…" : "VERIFY READ-ONLY ▸"}
-            </button>
-            <span className="font-mono text-[11px] text-ink/65">obtained from hinkal.getNullifyingKey() in the owner's wallet session</span>
+            <button className="zbtn zbtn-lime" onClick={verify} disabled={busy}>{busy ? "VERIFYING…" : "VERIFY READ-ONLY ▸"}</button>
+            <span className="font-mono text-[11px] text-ink/65">from hinkal.getNullifyingKey() in the owner&apos;s wallet session</span>
           </div>
           {err && <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-coral/30 mt-3">✕ {err}</p>}
         </div>
@@ -92,7 +96,11 @@ export default function AuditPage() {
       {result && (
         <section className="px-4 sm:px-6 py-7 grid gap-5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="pill pill-ready">KEY ACCEPTED</span>
+            {verified ? (
+              <span className="pill pill-ready">BALANCES VERIFIED</span>
+            ) : (
+              <span className="pill pill-triaging">FORMAT VALID — NOT CRYPTOGRAPHICALLY VERIFIED</span>
+            )}
             <span className={`pill ${result.adapter === "sdk" ? "pill-ready" : "pill-mock"}`}>ADAPTER · {result.adapter.toUpperCase()}</span>
             <span className="pill pill-low">CHAIN {result.chainId}</span>
             {result.note && <span className="text-[12px] text-ink/70">{result.note}</span>}
@@ -103,13 +111,15 @@ export default function AuditPage() {
               <ShieldLockIcon size={26} />
               <h2 className="font-display text-xl">Private balances</h2>
             </div>
-            {result.balanceError && <p className="text-sm text-coral font-bold mb-2">⚠ {result.balanceError}</p>}
-            {result.privateBalances.length === 0 ? (
+            {result.error && <p className="text-sm text-coral font-bold mb-2">⚠ {result.error}</p>}
+            {!verified ? (
               <p className="text-sm text-ink/70">
                 {result.adapter === "mock"
-                  ? "Mock adapter holds no private balances — real numbers appear when HINKAL_ADAPTER=sdk."
-                  : "No non-zero private balances for this key on this chain."}
+                  ? "Mock adapter cannot verify a viewing key cryptographically — only the key format was checked. Balances are shown once HINKAL_ADAPTER=sdk."
+                  : "The key format is valid but the read-only session could not be initialised, so no balances are claimed."}
               </p>
+            ) : result.privateBalances.length === 0 ? (
+              <p className="text-sm text-ink/70">No non-zero private balances for this key on this chain.</p>
             ) : (
               <table className="ztable">
                 <thead>

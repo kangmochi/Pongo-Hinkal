@@ -16,10 +16,10 @@ const LINKS = [
 
 export function Nav() {
   const pathname = usePathname();
-  const { address, demoWallet, connect, disconnect, setCreateOpen } = usePongo();
+  const { session, setAuthOpen, signOut, setCreateOpen } = usePongo();
   const [open, setOpen] = useState(false);
 
-  const short = address ? `${address.slice(0, 5)}…${address.slice(-4)}` : null;
+  const short = session ? `${session.address.slice(0, 5)}…${session.address.slice(-4)}` : null;
 
   return (
     <header className="border-b-[2.5px] border-ink bg-card">
@@ -47,30 +47,23 @@ export function Nav() {
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
-          {address ? (
-            <button
-              className="zbtn zbtn-sm font-mono!"
-              title={demoWallet ? "Demo address (no EVM wallet detected)" : address}
-              onClick={disconnect}
-            >
+          {session ? (
+            <button className="zbtn zbtn-sm font-mono!" title={`${session.address} · ${session.role} — click to sign out`} onClick={signOut}>
               <span className="inline-block h-2 w-2 rounded-full bg-lime border border-ink" />
-              {short}
-              {demoWallet ? " · DEMO" : ""}
+              {short} · {session.role}
             </button>
           ) : (
-            <button className="zbtn zbtn-lime zbtn-sm" onClick={connect}>
-              CONNECT WALLET
+            <button className="zbtn zbtn-lime zbtn-sm" onClick={() => setAuthOpen(true)}>
+              SIGN IN
             </button>
           )}
-          <button className="zbtn zbtn-lime zbtn-sm hidden sm:inline-flex" onClick={() => setCreateOpen(true)}>
+          <button
+            className="zbtn zbtn-lime zbtn-sm hidden sm:inline-flex"
+            onClick={() => (session ? setCreateOpen(true) : setAuthOpen(true))}
+          >
             + CREATE PROGRAM
           </button>
-          <button
-            className="zbtn zbtn-sm lg:hidden px-2.5!"
-            aria-label="Toggle menu"
-            aria-expanded={open}
-            onClick={() => setOpen((o) => !o)}
-          >
+          <button className="zbtn zbtn-sm px-2.5! lg:hidden" aria-label="Toggle menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             ☰
           </button>
         </div>
@@ -87,7 +80,7 @@ export function Nav() {
             className="zbtn zbtn-lime zbtn-sm mt-2 sm:hidden"
             onClick={() => {
               setOpen(false);
-              setCreateOpen(true);
+              session ? setCreateOpen(true) : setAuthOpen(true);
             }}
           >
             + CREATE PROGRAM

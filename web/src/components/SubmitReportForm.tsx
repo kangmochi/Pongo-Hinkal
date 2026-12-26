@@ -12,21 +12,14 @@ const TIER_DESC: Record<string, string> = {
   LOW: "Minor / informational",
 };
 
-export function SubmitReportForm({
-  programId,
-  tiers,
-}: {
-  programId: string;
-  tiers: Record<string, string>;
-}) {
+export function SubmitReportForm({ programId, tiers }: { programId: string; tiers: Record<string, string> }) {
   const router = useRouter();
-  const { toast } = usePongo();
+  const { toast, session, setAuthOpen } = usePongo();
   const severities = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].filter((s) => tiers[s]);
   const [title, setTitle] = useState("");
   const [severity, setSeverity] = useState(severities[1] ?? severities[0] ?? "HIGH");
   const [poc, setPoc] = useState("");
   const [mode, setMode] = useState<"PUBLIC_ROUTING" | "SHIELDED_BALANCE">("PUBLIC_ROUTING");
-  const [recipient, setRecipient] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -35,16 +28,16 @@ export function SubmitReportForm({
   const submit = async () => {
     setErr(null);
     setDone(null);
+    if (!session) {
+      setAuthOpen(true);
+      return setErr("Sign in with your wallet first");
+    }
     setBusy(true);
     try {
-      const body: Record<string, unknown> = {
-        title: title.trim(),
-        severity,
-        pocSummary: poc.trim(),
-        payoutMode: mode,
-        recipientAddress: recipient.trim(),
-      };
-      if (info.trim()) body.recipientInfoRaw = info.trim();
+      // recipientInfoRaw is sent byte-for-byte (never trimmed/normalised)
+      const body: Record<string, unknown> = { title: title.trim(), severity, pocSummary: poc.trim(), payoutMode: mode };
+      if (mode === "PUBLIC_ROUTING") body.recipientAddress = session.address;
+      else body.recipientInfoRaw = info;
       const res = await apiCall<{ report: { id: string } }>(`/api/programs/${programId}/reports`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -70,6 +63,13 @@ export function SubmitReportForm({
         <span className="stamp stamp-butter">PoC goes to triage</span>
       </div>
 
+      {!session && (
+        <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1.5 bg-butter/60 mb-3">
+          Sign in with your wallet to submit a report.{" "}
+          <button className="underline" onClick={() => setAuthOpen(true)}>Sign in →</button>
+        </p>
+      )}
+
       <div className="grid gap-3">
         <label>
           <span className="zlabel">Vulnerability title</span>
@@ -77,7 +77,7 @@ export function SubmitReportForm({
         </label>
 
         <div>
-          <span className="zlabel">Severity</span>
+          <span className="zlabel">Severity (proposed — security lead confirms on triage)</span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {severities.map((s) => {
               const active = severity === s;
@@ -110,8 +110,8 @@ export function SubmitReportForm({
               onClick={() => setMode("PUBLIC_ROUTING")}
               className={`zcard shadow-none! rounded-lg! p-3 text-left ${mode === "PUBLIC_ROUTING" ? "bg-lime/50! shadow-hard-xs! -translate-x-0.5 -translate-y-0.5" : "opacity-75"}`}
             >
-              <p className="font-display text-sm">MODE A · FRESH PUBLIC ADDRESS</p>
-              <p className="text-[12px] mt-1 leading-snug">Payout via private_send batch to a public BNB address. Use a fresh address not linked to your identity.</p>
+              <p className="font-display text-sm">MODE A · PUBLIC ADDRESS</p>
+              <p className="text-[12px] mt-1 leading-snug">Paid via private_send batch to your signed-in wallet address. For a fresh address, sign in with that wallet instead.</p>
             </button>
             <button
               type="button"
@@ -119,27 +119,22 @@ export function SubmitReportForm({
               className={`zcard shadow-none! rounded-lg! p-3 text-left ${mode === "SHIELDED_BALANCE" ? "bg-lime/50! shadow-hard-xs! -translate-x-0.5 -translate-y-0.5" : "opacity-75"}`}
             >
               <p className="font-display text-sm">MODE B · HINKAL SHIELDED</p>
-              <p className="text-[12px] mt-1 leading-snug">Funds go into your Hinkal private balance (private_transfer / depositForOther) — your final balance stays private.</p>
+              <p className="text-[12px] mt-1 leading-snug">Paid into your Hinkal private balance (private_transfer / depositForOther). No public address is collected or stored.</p>
             </button>
           </div>
         </div>
 
-        <label>
-          <span className="zlabel">{mode === "PUBLIC_ROUTING" ? "Recipient public address (BNB)" : "Recipient public address (fallback / identity)"}</span>
-          <input className="zinput font-mono text-[13px]" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="0x…" />
-        </label>
-
-        {mode === "SHIELDED_BALANCE" && (
+        {mode === "PUBLIC_ROUTING" ? (
+          <div className="border-2 border-dashed border-ink rounded-lg px-3 py-2 bg-paper">
+            <span className="zlabel">Recipient (your signed-in wallet)</span>
+            <p className="font-mono text-[12px] break-all">{session?.address ?? "— sign in to continue"}</p>
+          </div>
+        ) : (
           <label>
             <span className="zlabel">Hinkal recipientInfoRaw — paste raw, never trim</span>
-            <textarea
-              className="zinput min-h-[64px] font-mono text-[11px]"
-              value={info}
-              onChange={(e) => setInfo(e.target.value)}
-              placeholder="0x…,123…,456…,789…,1011…,0x…"
-            />
+            <textarea className="zinput min-h-[64px] font-mono text-[11px]" value={info} onChange={(e) => setInfo(e.target.value)} placeholder="0x…,123…,456…,789…,1011…,0x…" />
             <p className="text-[12px] text-ink/70 mt-1">
-              Get it from <code className="font-mono">hinkal.getRecipientInfo()</code> in your Hinkal app. 5–6 comma-separated components; Pongo stores the string as-is.
+              From <code className="font-mono">hinkal.getRecipientInfo()</code> in your Hinkal app. Stored byte-for-byte; format 5–6 comma-separated components, no whitespace.
             </p>
           </label>
         )}
@@ -153,9 +148,7 @@ export function SubmitReportForm({
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <p className="font-mono text-[10px] text-ink/60 uppercase tracking-wide hidden sm:block">Report ID is generated automatically</p>
-          <button className="zbtn zbtn-lime" disabled={busy} onClick={submit}>
-            {busy ? "SUBMITTING…" : "SUBMIT REPORT →"}
-          </button>
+          <button className="zbtn zbtn-lime" disabled={busy || !session} onClick={submit}>{busy ? "SUBMITTING…" : "SUBMIT REPORT →"}</button>
         </div>
       </div>
     </div>

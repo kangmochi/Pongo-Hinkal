@@ -2,7 +2,7 @@ import { ShieldLockIcon, CrossbonesIcon } from "./Doodles";
 
 const HIDDEN = [
   "The on-chain link (sender ↔ recipient graph) between the protocol treasury and the white-hat wallet.",
-  "The protocol's operating bounty balance and per-researcher split amounts within a batch.",
+  "Per-recipient payout amounts inside a batch — public APIs never expose splits or recipient amounts.",
   "The recipient's final balance when they choose Payout Mode B (private_transfer / depositForOther).",
 ];
 
@@ -10,6 +10,7 @@ const LIMITS = [
   "Embargo (releaseAt) is an app-layer queue + role approval gate — not a trustless timelock.",
   "txCompletionTime is only the relayer's completion deadline, not a post-date claim lock.",
   "Mode A (private_send): funds land at a public BNB address — always use a fresh address.",
+  "Program budget figures are app-layer allocations; the protocol's actual Hinkal private balance is never published.",
   "The initial top-up / shield is still recorded on-chain when it happens.",
 ];
 

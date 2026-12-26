@@ -16,6 +16,8 @@ export type SendStatusValue =
 export type SendStatusItem = { status: SendStatusValue; scheduledTime: string; txHash: string | null };
 export type SendStatus = { scheduleId: string; chainId: number; transactions: SendStatusItem[] };
 
+export type ReceiptStatus = { found: boolean; success: boolean; confirmations: number };
+
 export interface HinkalAdapter {
   readonly kind: HinkalAdapterKind;
   quote(chainId: number, token: string, amounts: string[]): Promise<FeeQuote>;
@@ -36,4 +38,6 @@ export interface HinkalAdapter {
   depositForOther(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }): Promise<{ txHash: string }>;
   /** Viewing key read-only: private balances only */
   readOnlyBalances(viewingKey: string, chainId: number): Promise<TokenBalance[]>;
+  /** On-chain receipt check used to confirm payouts (Mode B) and program funding txs */
+  getTransactionReceipt(txHash: string): Promise<ReceiptStatus>;
 }

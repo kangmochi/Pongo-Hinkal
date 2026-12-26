@@ -11,6 +11,7 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:demo": "tsx prisma/demo-data.ts",
+    "db:push:pg": "prisma db push --schema prisma/schema.postgres.prisma",
     "e2e": "tsx scripts/e2e-api.ts"
   },
   "dependencies": {

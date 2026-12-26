@@ -1,29 +1,22 @@
-import fs from "node:fs";
-import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 
-function resolveDatabaseUrl(): string | undefined {
-  const configured = process.env.DATABASE_URL;
-  if (!process.env.VERCEL) return configured;
-  if (configured && !configured.startsWith("file:")) return configured;
-
-  const targetPath = "/tmp/pongo.db";
-  if (!fs.existsSync(targetPath)) {
-    const seedPath = path.join(process.cwd(), "prisma", "demo-seed.db");
-    if (fs.existsSync(seedPath)) {
-      fs.copyFileSync(seedPath, targetPath);
-    }
+/**
+ * Production (Vercel/serverless) MUST use a durable external database (PostgreSQL).
+ * There is no /tmp SQLite fallback anymore: a missing or file: DATABASE_URL fails fast
+ * instead of silently running on per-instance ephemeral storage.
+ */
+function resolveDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is required (see .env.example)");
+  const isVercel = !!process.env.VERCEL;
+  if (isVercel && url.startsWith("file:")) {
+    throw new Error("Vercel deployments require a durable external DATABASE_URL (PostgreSQL); file: SQLite is not supported");
   }
-  return `file:${targetPath}`;
+  return url;
 }
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
-const databaseUrl = resolveDatabaseUrl();
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient(
-    databaseUrl ? { datasources: { db: { url: databaseUrl } } } : undefined,
-  );
+export const prisma = globalForPrisma.prisma ?? new PrismaClient({ datasources: { db: { url: resolveDatabaseUrl() } } });
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
