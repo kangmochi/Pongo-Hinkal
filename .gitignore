@@ -18,6 +18,7 @@ next-env.d.ts
 # sqlite
 *.db
 *.db-journal
+!web/prisma/demo-seed.db
 .DS_Store
 # bundles
 *.bundle

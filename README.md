@@ -1,67 +1,165 @@
-# Pongo — Confidential Web3 Bug Bounty & Security Payouts (BNB Chain × Hinkal)
+<div align="center">
 
-Working repo for **BNB Privacy Hackathon — Hinkal Track**.
-Current stage: **Stage 3 — UI/UX done** (Stage 1 Hinkal research & POC and Stage 2 backend are done too; live mainnet tx is deferred to Stage 5).
+<img src="assets/brand/banner-github.jpg" alt="Pongo — Break Things. Get Paid. Leak Nothing." width="100%">
 
-## Repo layout
+# Pongo
 
-| Path | Contents |
-| --- | --- |
-| `docs/pongo_blueprint.md` | Product blueprint & goals (English translation of Nes' original) |
-| `docs/RESEARCH-HINKAL.md` | Hinkal integration research (SDK 0.4.2, BSC addresses, feature→method map, risks) |
-| `docs/STAGE1-POC.md` | Hinkal POC results & evidence |
-| `docs/STAGE2-BACKEND.md` | DB schema, triage/embargo/payout rules, API reference, verification |
-| `docs/STAGE3-UI.md` | UI pages, zine design system, adaptations, UI smoke evidence |
-| `docs/DESIGN-BRIEF.md` | Design brief (HUNTBOOK prompt adapted to Pongo) |
-| `docs/evidence/` | Real logs: `poc-readonly.log`, `poc-dryrun.log`, `stage2-api-e2e.log`, `stage3-ui-smoke.log` |
-| `docs/shots/` | Desktop 1440px & mobile 390px screenshots |
-| `docs/hinkal-sdk-docs.md` | Offline copy of the Hinkal SDK docs |
-| `poc/` | Hinkal POC scripts (TypeScript): `poc-readonly.ts`, `poc-dryrun.ts`, `poc-live.ts` |
-| `web/` | Next.js 16 + Prisma (SQLite) app: domain logic, API, Hinkal adapter, seed/demo data, tests, UI |
+**Break Things. Get Paid. Leak Nothing.**
 
-## Status per stage
+Confidential Web3 bug bounty & security payout platform on BNB Smart Chain, powered by Hinkal.
 
-### Stage 1 — Hinkal research & POC (done; live tx deferred)
-- [x] `@hinkal/common@0.4.2` runs on Node 22 + ethers 6 against BNB mainnet (chainId 56).
-- [x] Hinkal BSC contracts verified on-chain; `recipientInfo`, read-only viewing key, private balance read.
-- [x] Unsigned calldata: `deposit`, `depositForOther`; fee quote via `getFeeStructure`.
-- [x] Mapping: `private_send` → `depositAndWithdraw` + `checkSendTransactionStatus`; `private_transfer` → `transfer`.
-- [ ] Live BNB mainnet tx (deferred to Stage 5, needs a funded treasury wallet).
+[![Live App](https://img.shields.io/badge/Live%20App-Vercel-C5FF4A?style=for-the-badge&logo=vercel&logoColor=black)](https://pongo-hinkal.vercel.app)
+[![BscScan](https://img.shields.io/badge/BNB%20Mainnet-Hinkal%20Core-F0B90B?style=for-the-badge&logo=binance&logoColor=black)](https://bscscan.com/address/0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4)
+[![Docs](https://img.shields.io/badge/Docs-Blueprint-181717?style=for-the-badge&logo=github&logoColor=white)](docs/pongo_blueprint.md)
+[![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
-### Stage 2 — Backend & web logic (done)
-- [x] Prisma schema: `Program`, `Report`, `Payout`, `ApprovalLog` (amounts are wei strings).
-- [x] Domain logic: triage state machine + role gate (SECURITY_LEAD / FINANCE), app-layer embargo (`releaseAt`), payout planner (Mode A batch, Mode B1/B2, budget guard).
-- [x] Hinkal adapter: `mock` (dev/test) + `sdk` (wraps `@hinkal/common`, enabled via `HINKAL_ADAPTER=sdk`).
-- [x] 12 API routes (`/api/programs`, `/api/reports`, `/api/payouts`, `/api/audit`, `/api/health`).
-- [x] Verified: 15 unit tests + 30 E2E assertions, clean `next build`.
+![BNB Chain](https://img.shields.io/badge/BNB%20Smart%20Chain-Mainnet%2056-F0B90B?logo=binance&logoColor=black)
+![Hinkal SDK](https://img.shields.io/badge/Hinkal%20SDK-0.4.2-111111)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Tests](https://img.shields.io/badge/Tests-15%20unit%20%2B%2030%20E2E-brightgreen)
+[![CI](https://github.com/kangmochi/Pongo-Hinkal/actions/workflows/ci.yml/badge.svg)](https://github.com/kangmochi/Pongo-Hinkal/actions/workflows/ci.yml)
 
-### Stage 3 — UI/UX (done)
-- [x] 4 blueprint pages: `/` (landing + explore + create program), `/programs/[id]` (scope, tiers, submit report), `/dashboard` (triage queue + role-action drawer + payout executor + poll tracker), `/audit` (viewing key verifier).
-- [x] Zine/marker style: cream graph paper, ink borders, hard shadows, lime/butter/coral/sky palette, Archivo Black + Space Grotesk + JetBrains Mono, SVG doodles, Pongo gorilla logo.
-- [x] Privacy Model & Limits panel, footer Network status, dummy Leaderboard (temporary, per Nes' instruction).
-- [x] Verified: 15 unit tests, 30 API E2E assertions, 11/11 UI smoke via Chrome CDP, 1440px & 390px screenshots.
+</div>
 
-## Quick start
+---
+
+## What is Pongo?
+
+Conventional Web3 bug bounty platforms expose sensitive operational metadata on-chain: public vault balances reveal treasury size, direct multisig payouts link protocol treasuries to white-hat wallets, and payment timing leaks when critical vulnerabilities are patched.
+
+**Pongo** keeps the familiar Web3 bug bounty workflow (program listings, severity matrices, triage states, responsible-disclosure embargo windows, and multi-recipient finder/triager splits) while executing every payout privately through **Hinkal Protocol on BNB Smart Chain Mainnet (`chainId: 56`)**.
+
+## Highlights
+
+- **Familiar bug bounty UX:** Explore listings, severity-based payout tiers (`CRITICAL` → `LOW`), full triage state machine (`SUBMITTED → TRIAGING → EMBARGOED → READY → PAID`), and Finder + Triager splits.
+- **Two real Hinkal payout modes:**
+  - **Mode A (`depositAndWithdraw` batch):** private-routed batch payouts to fresh public BNB addresses with asynchronous `scheduleId` status polling (`checkSendTransactionStatus`).
+  - **Mode B (`transfer` / `depositForOther`):** shielded payouts directly into a researcher's Hinkal private balance using raw 6-component `recipientInfo`.
+- **App-layer embargo queue:** Holds confirmed payouts until the patch release window (`releaseAt`) with role-gated transitions (`SECURITY_LEAD` / `FINANCE`) and an immutable `ApprovalLog` trail.
+- **Selective disclosure audit (`/audit`):** Read-only verification via Hinkal viewing keys (`getNullifyingKey()` / `prepareEthersHinkalFromNullifyingKey`) — auditors can verify balances without spending power.
+- **Verified against BNB Mainnet:** `@hinkal/common@0.4.2` read-only & dry-run POC verified against live Hinkal BSC contracts, plus 15 domain unit tests, 30 E2E API assertions, and 11/11 browser smoke checks.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Researcher -->|Submit PoC + target| Web[Next.js App & API]
+    Protocol -->|Create program + triage| Web
+    Web -->|App-layer embargo releaseAt| DB[(Prisma DB)]
+    Web -->|Mode A: depositAndWithdraw| Hinkal[Hinkal BSC Mainnet 56]
+    Web -->|Mode B: transfer / depositForOther| Hinkal
+    Hinkal -->|Private routing + scheduleId| PublicAddr[Fresh Public BNB Addr]
+    Hinkal -->|Shielded balance| PrivateBal[Researcher Hinkal Balance]
+    Auditor -->|Read-only viewing key| Web
+    Web -->|getTotalBalances| Hinkal
+```
+
+## BNB Chain Mainnet integration
+
+Pongo uses **canonical Hinkal Protocol smart contracts on BNB Smart Chain Mainnet (`chainId: 56`)** unmodified via `@hinkal/common@0.4.2` — no custom fund-holding smart contract is introduced.
+
+| Contract | Address (BSC Mainnet) | Explorer |
+|---|---|---|
+| Hinkal (Core) | [`0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4`](https://bscscan.com/address/0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4) | [BscScan](https://bscscan.com/address/0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4) |
+| HinkalHelper | [`0x22EC8949E47795E01A8e42D60f7681075071fD95`](https://bscscan.com/address/0x22EC8949E47795E01A8e42D60f7681075071fD95) | [BscScan](https://bscscan.com/address/0x22EC8949E47795E01A8e42D60f7681075071fD95) |
+| HinkalWrapper | [`0x0fAb8C78cC588D2dc2B96971685747FC980c08fb`](https://bscscan.com/address/0x0fAb8C78cC588D2dc2B96971685747FC980c08fb) | [BscScan](https://bscscan.com/address/0x0fAb8C78cC588D2dc2B96971685747FC980c08fb) |
+| Emporium | [`0x0AEcD18E04FB5263155476059fDcAA41a8efF0F9`](https://bscscan.com/address/0x0AEcD18E04FB5263155476059fDcAA41a8efF0F9) | [BscScan](https://bscscan.com/address/0x0AEcD18E04FB5263155476059fDcAA41a8efF0F9) |
+| HinkalWallet | [`0xb34e79F356aBd059DF1B1ef0A136Db65f6659e49`](https://bscscan.com/address/0xb34e79F356aBd059DF1B1ef0A136Db65f6659e49) | [BscScan](https://bscscan.com/address/0xb34e79F356aBd059DF1B1ef0A136Db65f6659e49) |
+| ReceiveVaultFactory | [`0xB2445b1f2fB462F4cF4EAdb90584ce19DBB0acfd`](https://bscscan.com/address/0xB2445b1f2fB462F4cF4EAdb90584ce19DBB0acfd) | [BscScan](https://bscscan.com/address/0xB2445b1f2fB462F4cF4EAdb90584ce19DBB0acfd) |
+
+### Verification status
+
+- **Stage 1 — Hinkal Mainnet POC:** Passed (`poc:readonly` + `poc:dryrun` against BSC mainnet block `141,609,035`; live funded mainnet tx scheduled for Stage 5 after Stage 4 audit). Logs: [`docs/evidence/poc-readonly.log`](docs/evidence/poc-readonly.log), [`docs/evidence/poc-dryrun.log`](docs/evidence/poc-dryrun.log).
+- **Stage 2 — Backend & Domain Logic:** Passed (`15/15` Vitest domain tests + `30/30` API E2E assertions). Log: [`docs/evidence/stage2-api-e2e.log`](docs/evidence/stage2-api-e2e.log).
+- **Stage 3 — UI/UX:** Passed (`11/11` Chrome CDP smoke checks across desktop 1440px and mobile 390px). Log: [`docs/evidence/stage3-ui-smoke.log`](docs/evidence/stage3-ui-smoke.log).
+- **Stage 4 — Security Audit:** In progress (Mistral review against this repo + Vercel preview).
+- **Stage 5 — Live Mainnet E2E Proof:** Pending post-audit execution (`poc/src/poc-live.ts` + live UI run).
+
+## Stack
+
+| Layer | Technologies |
+|---|---|
+| Privacy & On-Chain | `@hinkal/common@0.4.2`, `ethers@6`, BNB Smart Chain Mainnet (`chainId: 56`) |
+| Web & API | Next.js 16 (App Router), React 19, TypeScript (strict), Tailwind CSS v4, Zod 4 |
+| Persistence | Prisma 6 + SQLite (local/preview) — schema ready for PostgreSQL |
+| Testing | Vitest (15 domain unit tests), E2E API runner (30 assertions), Chrome CDP smoke suite |
+| Deployment | Vercel |
+
+## Reproduce
+
+> Requires Git and Node.js 22+ with npm.
 
 ```bash
-# Stage 1 — Hinkal POC (safe, no funds)
-cd poc && npm install
+git clone https://github.com/kangmochi/Pongo-Hinkal.git
+cd Pongo-Hinkal
+
+# 1. Stage 1 — Hinkal BNB Mainnet POC (safe, no funds required)
+cd poc
+npm ci
 npm run poc:readonly
 npm run poc:dryrun
 
-# Stage 2/3 — Web app
-cd web && npm install
-cp .env.example .env && npx prisma db push
+# 2. Stage 2 & 3 — Web app, database, tests, and production build
+cd ../web
+npm ci
+cp .env.example .env
+npx prisma db push
 npx tsx prisma/seed.ts        # 2 showcase programs (CoinSwap DEX, Aurora Lending)
 npx tsx prisma/demo-data.ts   # optional: 8 demo reports + 1 completed payout
-npm test && npm run build
+npm test                      # 15/15 domain unit tests
+npm run build
 npm start                     # http://127.0.0.1:3000
-BASE_URL=http://127.0.0.1:3000 npm run e2e   # in another terminal
+
+# 3. E2E API suite (in a second terminal while server is running)
+BASE_URL=http://127.0.0.1:3000 npm run e2e
 ```
 
-Live Hinkal test: see `docs/STAGE1-POC.md` (3 guards: `CONFIRM_LIVE=pongo`, `POC_MAX_USD=5`, gas check).
-API reference & business rules: see `docs/STAGE2-BACKEND.md`.
+Live BNB Mainnet POC instructions (guarded by `CONFIRM_LIVE=pongo`, `POC_MAX_USD=5`, and gas checks) are documented in [`docs/STAGE1-POC.md`](docs/STAGE1-POC.md).
 
-## Privacy notes
+## Privacy design & security invariants
 
-`.env`, SDK caches, the local SQLite database, and live-test outputs (which contain viewing keys) are never committed.
+### What is protected
+- **Treasury-to-researcher link:** Severed on-chain via Hinkal private routing (`depositAndWithdraw`) or shielded transfers (`transfer` / `depositForOther`).
+- **Operational pool & batch splits:** Protocol bounty funds reside in the organization's Hinkal private balance; per-recipient split amounts in Mode A batches are never exposed publicly.
+- **Researcher balance (Mode B):** Funds delivered via `transfer` or `depositForOther` remain inside the researcher's Hinkal shielded balance.
+- **Selective disclosure:** Viewing keys (`nullifyingKey`) allow read-only balance inspection while rejecting any spending/transfer calls (`No signature provided`).
+
+### Honest limits & invariants
+- **App-layer embargo:** `releaseAt` is enforced at the application transition layer (`EMBARGOED → READY`) with role gates (`SECURITY_LEAD` / `FINANCE`) — it is not a trustless on-chain timelock.
+- **`txCompletionTime` is not an embargo:** It is a Unix-seconds completion deadline for the Hinkal relayer once a payout is triggered.
+- **Mode A lands on public addresses:** Researchers using `PUBLIC_ROUTING` are explicitly warned in the UI to supply a fresh BNB address.
+- **Initial shielding visibility:** Public-to-private top-ups are visible on-chain when executed; protocols should pre-fund their private balance before incidents occur.
+- **Opaque `recipientInfo`:** Stored raw (6 runtime components) without trimming, parsing, or re-checksumming.
+- **Exact accounting:** All token amounts are stored as decimal wei strings (`bigint` math), preventing float rounding and double-payouts (`BUDGET_EXCEEDED` / `REPORT_IN_PAYOUT` guards).
+- **Zero committed secrets:** `.env`, `.hinkal-cache*.json`, local SQLite files, and live POC results (containing viewing keys) are gitignored.
+
+## Repository map
+
+```text
+poc/                Hinkal BNB Mainnet POC scripts (readonly, dryrun, guarded live)
+web/                Next.js 16 app, Prisma schema, domain logic, Hinkal adapter, tests, UI
+  prisma/           SQLite schema, showcase seed, and demo data scripts
+  src/app/          Pages (/, /programs/[id], /dashboard, /audit) + 12 API routes
+  src/lib/          Pure domain modules (triage, embargo, payout, validation) + Hinkal adapter
+  test/             15 Vitest domain unit tests
+  scripts/          30-assertion E2E API runner & Chrome CDP UI smoke script
+assets/brand/       Official Pongo GitHub banner and mascot logo
+docs/               Blueprint, Hinkal research, stage reports, evidence logs, screenshots
+.github/workflows/  GitHub Actions CI (Prisma + Vitest + Next.js build + POC typecheck)
+```
+
+## Documentation
+
+- [Blueprint & goals](docs/pongo_blueprint.md)
+- [Hinkal SDK research (BSC Mainnet 56)](docs/RESEARCH-HINKAL.md)
+- [Stage 1 — Hinkal POC](docs/STAGE1-POC.md)
+- [Stage 2 — Backend & API reference](docs/STAGE2-BACKEND.md)
+- [Stage 3 — UI/UX & smoke checks](docs/STAGE3-UI.md)
+- [Design brief](docs/DESIGN-BRIEF.md)
+- [AI attribution](docs/AI_ATTRIBUTION.md)
+- [Security policy](SECURITY.md)
+
+## License
+
+[MIT](LICENSE) © 2026 kangmochi
