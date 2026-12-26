@@ -1,22 +1,26 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 
-/** Data demo (showcase reports + 1 payout selesai) supaya UI terlihat hidup. Idempotent: skip kalau report program sudah ada. */
+/** Showcase reports + 1 completed payout so the UI looks alive. Idempotent: returns early once reports exist. */
 const prisma = new PrismaClient();
 const U = 10n ** 18n;
-const INFO = "0x" + "ab".repeat(32) + ",14847369783492892467297983767730553951791464737637759207378058580115432820957,13132125066896414938316284181053821534187897586305174797637313629970650026612,20146238087643491460632078134466494409649274206235892056339027903884813138818,0x" + "cd".repeat(32);
+const INFO =
+  "0x" +
+  "ab".repeat(32) +
+  ",14847369783492892467297983767730553951791464737637759207378058580115432820957,13132125066896414938316284181053821534187897586305174797637313629970650026612,20146238087643491460632078134466494409649274206235892056339027903884813138818,0x" +
+  "cd".repeat(32);
 
 const addr = (n: number) => "0x" + String(n).padStart(40, "0");
 
 async function main() {
-  const kopi = await prisma.program.findUniqueOrThrow({ where: { slug: "kopiswap-dex" } });
+  const coin = await prisma.program.findUniqueOrThrow({ where: { slug: "coinswap-dex" } });
   const aurora = await prisma.program.findUniqueOrThrow({ where: { slug: "aurora-lending" } });
 
-  for (const p of [kopi, aurora]) {
+  for (const p of [coin, aurora]) {
     const existing = await prisma.report.count({ where: { programId: p.id } });
     if (existing > 0) {
-      console.log("skip", p.slug, "sudah punya", existing, "report");
-      continue;
+      console.log("skip: reports already exist");
+      return;
     }
   }
 
@@ -33,10 +37,11 @@ async function main() {
     releaseAt?: Date | null;
   }[] = [
     {
-      programId: kopi.id,
+      programId: coin.id,
       title: "Reentrancy in withdraw() drains vault",
       severity: "CRITICAL",
-      pocSummary: "1. Attacker deploy contract dengan fallback yang memanggil withdraw() lagi.\n2. Deposit 1 USDT, panggil withdraw().\n3. Vault update state setelah transfer → saldo ter-drain 2x dalam 1 tx.",
+      pocSummary:
+        "1. Attacker deploys a contract whose fallback calls withdraw() again.\n2. Deposit 1 USDT, call withdraw().\n3. Vault updates state after the transfer -> balance drained 2x in a single tx.",
       payoutMode: "SHIELDED_BALANCE",
       recipientAddress: addr(501),
       recipientInfoRaw: INFO,
@@ -44,30 +49,30 @@ async function main() {
       releaseAt: new Date(now - 3600_000),
     },
     {
-      programId: kopi.id,
+      programId: coin.id,
       title: "Price manipulation in getAmountOut()",
       severity: "HIGH",
-      pocSummary: "Flash-swap reserve imbalance membuat getAmountOut() mengembalikan harga 0 sebelum update reserve.",
+      pocSummary: "A flash-swap reserve imbalance makes getAmountOut() return a zero price before reserves are updated.",
       payoutMode: "PUBLIC_ROUTING",
       recipientAddress: addr(502),
       status: "EMBARGOED",
       releaseAt: new Date(now + 36 * 3600_000),
     },
     {
-      programId: kopi.id,
+      programId: coin.id,
       title: "Missing slippage check on swapExactETHForTokens",
       severity: "MEDIUM",
-      pocSummary: "amountOutMin tidak divalidasi ketika path length > 2 sehingga sandwich attack feasible.",
+      pocSummary: "amountOutMin is not validated when path length > 2, so a sandwich attack is feasible.",
       payoutMode: "PUBLIC_ROUTING",
       recipientAddress: addr(503),
       status: "PAID",
       releaseAt: new Date(now - 72 * 3600_000),
     },
     {
-      programId: kopi.id,
-      title: "Front-running pada router multicall",
+      programId: coin.id,
+      title: "Front-running on the router multicall",
       severity: "HIGH",
-      pocSummary: "Tidak ada deadline default; tx bisa ditahan dan dieksekusi setelah harga berubah.",
+      pocSummary: "No default deadline; a transaction can be held and executed after the price moves.",
       payoutMode: "PUBLIC_ROUTING",
       recipientAddress: addr(504),
       status: "SUBMITTED",
@@ -76,7 +81,7 @@ async function main() {
       programId: aurora.id,
       title: "Oracle stale-price check missing",
       severity: "CRITICAL",
-      pocSummary: "Chainlink heartbeat tidak dicek; harga basi dipakai untuk liquidation sehingga posisi sehat bisa dilikuidasi.",
+      pocSummary: "The Chainlink heartbeat is not checked; a stale price is used for liquidation so healthy positions can be liquidated.",
       payoutMode: "SHIELDED_BALANCE",
       recipientAddress: addr(505),
       recipientInfoRaw: INFO,
@@ -87,7 +92,7 @@ async function main() {
       programId: aurora.id,
       title: "Rounding error in interest accrual",
       severity: "MEDIUM",
-      pocSummary: "Pembulatan ke bawah berulang membuat borrower membayar bunga 0 untuk pinjaman kecil berulang.",
+      pocSummary: "Repeated round-downs let a borrower pay zero interest on a small recurring loan.",
       payoutMode: "PUBLIC_ROUTING",
       recipientAddress: addr(506),
       status: "TRIAGING",
@@ -96,7 +101,7 @@ async function main() {
       programId: aurora.id,
       title: "Reentrancy on liquidation callbacks",
       severity: "HIGH",
-      pocSummary: "Liquidation memanggil receiver hook sebelum menghapus collateral dari storage.",
+      pocSummary: "Liquidation calls the receiver hook before removing collateral from storage.",
       payoutMode: "PUBLIC_ROUTING",
       recipientAddress: addr(507),
       status: "READY",
@@ -104,9 +109,9 @@ async function main() {
     },
     {
       programId: aurora.id,
-      title: "Griefing via donation to empty reserve",
+      title: "Griefing via donation to an empty reserve",
       severity: "LOW",
-      pocSummary: "Donasi 1 wei ke reserve kosong membuat share price rounding revert untuk depositor pertama.",
+      pocSummary: "Donating 1 wei to an empty reserve makes share-price rounding revert for the first depositor.",
       payoutMode: "PUBLIC_ROUTING",
       recipientAddress: addr(508),
       status: "SUBMITTED",
@@ -119,15 +124,15 @@ async function main() {
     created[r.title] = rec.id;
   }
 
-  // Payout selesai untuk report PAID (Mode A batch 1 penerima)
+  // Completed payout for the PAID report (Mode A batch, 1 recipient)
   const paidId = created["Missing slippage check on swapExactETHForTokens"];
   const payout = await prisma.payout.create({
     data: {
-      programId: kopi.id,
+      programId: coin.id,
       reportIdsJson: JSON.stringify([paidId]),
       recipientsJson: JSON.stringify([{ reportId: paidId, address: addr(503), amount: (500n * U).toString() }]),
       totalAmount: (500n * U).toString(),
-      tokenAddress: kopi.tokenAddress,
+      tokenAddress: coin.tokenAddress,
       chainId: 56,
       mode: "PRIVATE_SEND_BATCH",
       depositTxHash: "0x" + "11".repeat(32),
@@ -138,7 +143,7 @@ async function main() {
   });
   await prisma.report.update({ where: { id: paidId }, data: { payoutId: payout.id } });
 
-  // Approval log contoh untuk report EMBARGOED pertama
+  // Sample approval log for the first EMBARGOED report
   const embId = created["Price manipulation in getAmountOut()"];
   for (const [i, action] of ["START_TRIAGE", "EMBARGO"].entries()) {
     await prisma.approvalLog.create({

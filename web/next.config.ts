@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // @hinkal/common & ethers dimuat dinamis di server (lihat src/lib/hinkal/sdk.ts)
+  // @hinkal/common & ethers are loaded dynamically on the server (see src/lib/hinkal/sdk.ts)
   serverExternalPackages: ["@hinkal/common", "ethers"],
 };
 

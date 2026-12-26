@@ -51,7 +51,7 @@ export function SubmitReportForm({
         body: JSON.stringify(body),
       });
       setDone({ id: res.report.id });
-      toast("ok", "Report terkirim — status SUBMITTED");
+      toast("ok", "Report submitted — status SUBMITTED");
       setTitle("");
       setPoc("");
       setInfo("");
@@ -98,7 +98,7 @@ export function SubmitReportForm({
         </div>
 
         <label>
-          <span className="zlabel">PoC summary (langkah reproduksi, dampak)</span>
+          <span className="zlabel">PoC summary (reproduction steps, impact)</span>
           <textarea className="zinput min-h-[110px]" value={poc} onChange={(e) => setPoc(e.target.value)} placeholder="1. Deploy attacker contract… 2. Call withdraw() with…" maxLength={20000} />
         </label>
 
@@ -111,7 +111,7 @@ export function SubmitReportForm({
               className={`zcard shadow-none! rounded-lg! p-3 text-left ${mode === "PUBLIC_ROUTING" ? "bg-lime/50! shadow-hard-xs! -translate-x-0.5 -translate-y-0.5" : "opacity-75"}`}
             >
               <p className="font-display text-sm">MODE A · FRESH PUBLIC ADDRESS</p>
-              <p className="text-[12px] mt-1 leading-snug">Payout lewat private_send batch ke alamat publik BNB. Pakai alamat baru yang belum terhubung ke identitas kamu.</p>
+              <p className="text-[12px] mt-1 leading-snug">Payout via private_send batch to a public BNB address. Use a fresh address not linked to your identity.</p>
             </button>
             <button
               type="button"
@@ -119,19 +119,19 @@ export function SubmitReportForm({
               className={`zcard shadow-none! rounded-lg! p-3 text-left ${mode === "SHIELDED_BALANCE" ? "bg-lime/50! shadow-hard-xs! -translate-x-0.5 -translate-y-0.5" : "opacity-75"}`}
             >
               <p className="font-display text-sm">MODE B · HINKAL SHIELDED</p>
-              <p className="text-[12px] mt-1 leading-snug">Dana masuk private balance Hinkal kamu (private_transfer / depositForOther) — saldo akhir tidak terlihat publik.</p>
+              <p className="text-[12px] mt-1 leading-snug">Funds go into your Hinkal private balance (private_transfer / depositForOther) — your final balance stays private.</p>
             </button>
           </div>
         </div>
 
         <label>
-          <span className="zlabel">{mode === "PUBLIC_ROUTING" ? "Recipient public address (BNB)" : "Recipient public address (fallback / identitas)"}</span>
+          <span className="zlabel">{mode === "PUBLIC_ROUTING" ? "Recipient public address (BNB)" : "Recipient public address (fallback / identity)"}</span>
           <input className="zinput font-mono text-[13px]" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="0x…" />
         </label>
 
         {mode === "SHIELDED_BALANCE" && (
           <label>
-            <span className="zlabel">Hinkal recipientInfoRaw — paste mentah, jangan di-trim</span>
+            <span className="zlabel">Hinkal recipientInfoRaw — paste raw, never trim</span>
             <textarea
               className="zinput min-h-[64px] font-mono text-[11px]"
               value={info}
@@ -139,7 +139,7 @@ export function SubmitReportForm({
               placeholder="0x…,123…,456…,789…,1011…,0x…"
             />
             <p className="text-[12px] text-ink/70 mt-1">
-              Ambil dari <code className="font-mono">hinkal.getRecipientInfo()</code> di app Hinkal kamu. Format 5–6 komponen dipisah koma; Pongo menyimpan string ini apa adanya.
+              Get it from <code className="font-mono">hinkal.getRecipientInfo()</code> in your Hinkal app. 5–6 comma-separated components; Pongo stores the string as-is.
             </p>
           </label>
         )}
@@ -147,12 +147,12 @@ export function SubmitReportForm({
         {err && <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-coral/25">✕ {err}</p>}
         {done && (
           <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-lime">
-            ✓ Report tersimpan — ID <span className="font-mono">{done.id}</span> (status SUBMITTED). Pantau di Dashboard.
+            ✓ Report saved — ID <span className="font-mono">{done.id}</span> (status SUBMITTED). Track it in the Dashboard.
           </p>
         )}
 
         <div className="flex items-center justify-between gap-2 pt-1">
-          <p className="font-mono text-[10px] text-ink/60 uppercase tracking-wide hidden sm:block">Report ID dibuat otomatis</p>
+          <p className="font-mono text-[10px] text-ink/60 uppercase tracking-wide hidden sm:block">Report ID is generated automatically</p>
           <button className="zbtn zbtn-lime" disabled={busy} onClick={submit}>
             {busy ? "SUBMITTING…" : "SUBMIT REPORT →"}
           </button>

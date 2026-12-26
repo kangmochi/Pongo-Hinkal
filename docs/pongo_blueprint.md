@@ -1,49 +1,49 @@
 # Pongo — Blueprint & Hackathon Goals
 
 > [!IMPORTANT]
-> **Target Track:** BNB Privacy Hackathon — **Hinkal (Private Transactions on BNB Chain)**  
-> **Total Pool Track:** \$2,500 USD | **Deadline Submission:** 15 Januari 2027, 23:59 UTC (16 Jan 2027, 06:59 WIB)  
-> **Target Selesai & Submit:** **14 Januari 2027** (buffer H-1)
+> **Target Track:** BNB Privacy Hackathon — **Hinkal (Private Transactions on BNB Chain)**
+> **Track Pool:** \$2,500 USD | **Submission Deadline:** 15 January 2027, 23:59 UTC (16 Jan 2027, 06:59 WIB)
+> **Target Finish & Submit:** **14 January 2027** (H-1 buffer)
 
 ---
 
-## 1. Identitas & Positioning Produk
+## 1. Identity & Product Positioning
 
-**Pongo** adalah platform *Confidential Web3 Bug Bounty & Security Payout* di **BNB Smart Chain Mainnet (`chainId: 56`)** yang ditenagai oleh **Hinkal**.
+**Pongo** is a *Confidential Web3 Bug Bounty & Security Payout* platform on **BNB Smart Chain Mainnet (`chainId: 56`)** powered by **Hinkal**.
 
-Pongo mengadopsi alur kerja standar industri yang sudah familiar bagi protokol Web3 dan *white-hat researcher* (seperti Immunefi, Hats Finance, HackenProof, dan Remedy), namun menyelesaikan celah privasi finansial terbesarnya:
+Pongo adopts the industry-standard workflow that Web3 protocols and white-hat researchers already know (Immunefi, Hats Finance, HackenProof, Remedy) while closing its biggest financial-privacy gap:
 
-| Aspek | Platform Bug Bounty Konvensional | **Pongo (Powered by Hinkal)** |
+| Aspect | Conventional Bug Bounty Platform | **Pongo (Powered by Hinkal)** |
 | :--- | :--- | :--- |
-| **Dana Bounty Pool** | Saldo vault/multisig protokol terlihat publik di on-chain | Disimpan di **Hinkal Private Balance** milik organisasi project |
-| **Keterkaitan Dompet** | Transfer dari multisig langsung terhubung ke dompet peneliti di BscScan | Terputus lewat **`private_send`** (private routing) atau **`private_transfer` / `depositForOther`** |
-| **Split Payout (Finder + Triager)** | Nominal & penerima per orang bocor ke publik | Dibayar sekaligus lewat **`Private Send batch`** tanpa ekspos nominal per penerima |
-| **Bukti Pajak & Audit** | Harus membuka alamat dompet publik (seluruh riwayat keuangan terlihat) | Cukup bagikan **Viewing Key (read-only)** untuk *selective disclosure* |
+| **Bounty Pool Funds** | Vault/multisig balances are publicly visible on-chain | Held in the project's **Hinkal Private Balance** |
+| **Wallet Linkage** | A transfer from multisig straight to the researcher's wallet is linked on BscScan | Broken via **`private_send`** (private routing) or **`private_transfer` / `depositForOther`** |
+| **Split Payout (Finder + Triager)** | Amounts and recipients leak publicly | Paid together via a **`Private Send batch`** without exposing per-recipient amounts |
+| **Tax & Audit Evidence** | Must expose the public wallet address (entire financial history visible) | Share a **Viewing Key (read-only)** for *selective disclosure* |
 
 ---
 
-## 2. Goals & Kriteria Menang (KPIs)
+## 2. Goals & Winning Criteria (KPIs)
 
-Agar langsung unggul di 4 kriteria juri Hinkal (*Real-world usefulness, End-to-end BNB Mainnet integration, Privacy design + limits, Usability*), Pongo mengunci **4 Goal Utama**:
+To stand out on Hinkal's 4 judge criteria (*Real-world usefulness, End-to-end BNB Mainnet integration, Privacy design + limits, Usability*), Pongo locks **4 Main Goals**:
 
-1. **Goal 1 — Eksekusi Real di BNB Smart Chain Mainnet (`chainId: 56`)**
-   * Membuktikan minimal **1 alur end-to-end nyata** (bukan simulasi) di BNB Mainnet dengan nominal uji kecil (\$1–\$5 USDT/BNB):
-     * Top-up/Shield ke *Private Balance* project.
-     * Payout via **Mode A (`private_send` batch/single)** ke alamat publik + polling live `scheduleId`, **dan/atau** **Mode B (`private_transfer` / `depositForOther`)** ke *Private Balance* peneliti.
-     * Verifikasi aktivitas terbatas lewat **Viewing Key**.
-2. **Goal 2 — UX Kelas Industri yang Langsung Dipahami dalam 10 Detik**
-   * Dilengkapi 2–3 *showcase bounty listings* agar direktori hidup, severity matrix standar (`Critical`, `High`, `Medium`, `Low`), status triage asli (`Submitted → Triaging → Confirmed (Embargoed) → Ready for Payout → Paid`), serta fitur **Multi-Recipient Split** (Finder + Co-Finder/Triager).
-3. **Goal 3 — Desain Privasi & Batasan yang Jujur (*Zero Misclaim*)**
-   * Menampilkan panel **Privacy & Threat Model** langsung di UI & README yang merinci apa yang terlindungi secara kriptografis dan apa batasannya (*limits*).
-4. **Goal 4 — 4 Deliverable Wajib HackQuest Lengkap Sebelum H-1**
-   * Public GitHub Repository (kode bersih + dokumentasi lengkap).
-   * Live App Website (dapat dibuka & dicoba juri).
-   * Video Pitch & Demo (2–3 menit, menampilkan transaksi real di BNB Mainnet).
+1. **Goal 1 — Real Execution on BNB Smart Chain Mainnet (`chainId: 56`)**
+   * Prove at least **1 real end-to-end flow** (not a simulation) on BNB Mainnet with a small test amount (\$1–\$5 USDT/BNB):
+     * Top-up/Shield into the project's *Private Balance*.
+     * Payout via **Mode A (`private_send` batch/single)** to public addresses + live `scheduleId` polling, **and/or** **Mode B (`private_transfer` / `depositForOther`)** into the researcher's *Private Balance*.
+     * Limited activity verification through a **Viewing Key**.
+2. **Goal 2 — Industry-grade UX understandable within 10 seconds**
+   * 2–3 *showcase bounty listings* so the directory feels alive, a standard severity matrix (`Critical`, `High`, `Medium`, `Low`), real triage statuses (`Submitted → Triaging → Confirmed (Embargoed) → Ready for Payout → Paid`), plus **Multi-Recipient Split** (Finder + Co-Finder/Triager).
+3. **Goal 3 — Honest Privacy Design & Limits (*Zero Misclaim*)**
+   * A **Privacy & Threat Model** panel right in the UI & README detailing what is cryptographically protected and what the *limits* are.
+4. **Goal 4 — All 4 HackQuest Deliverables before H-1**
+   * Public GitHub Repository (clean code + complete docs).
+   * Live App Website (judges can open and try it).
+   * Pitch & Demo Video (2–3 minutes, showing real BNB Mainnet transactions).
    * X (Twitter) Launch Post.
 
 ---
 
-## 3. Arsitektur Final Sistem
+## 3. Final System Architecture
 
 ```mermaid
 flowchart TD
@@ -61,7 +61,7 @@ flowchart TD
     end
 
     subgraph CHAIN["3. Privacy & Blockchain Layer (Hinkal + BNB Mainnet)"]
-        H["Shield / Top-Up ke Private Balance Project"]
+        H["Shield / Top-Up into the Project Private Balance"]
         I["Mode A: private_send batch/single + scheduleId Polling"]
         J["Mode B: private_transfer / depositForOther (raw recipientInfo)"]
         K["Viewing Key Selective Disclosure"]
@@ -80,49 +80,49 @@ flowchart TD
 
 ---
 
-## 4. Pemetaan Fitur Hinkal (Terverifikasi Sesuai Dokumentasi)
+## 4. Hinkal Feature Mapping (verified against the docs)
 
-| Fitur Hinkal | Peran Spesifik di **Pongo** | Catatan Teknis Kritis |
+| Hinkal Feature | Specific Role in **Pongo** | Critical Technical Note |
 | :--- | :--- | :--- |
-| **Private Balance** (`deposit` / shield & unshield) | Menampung dana kas bounty milik organisasi project | *"Bounty Pool"* adalah pembukuan budget di app-layer; tidak ada objek vault terpisah di Hinkal |
-| **Private Send Batch** (`private_send`) | **Payout Mode A:** Bayar 1 atau banyak penerima (Finder + Triager) ke alamat publik BNB dengan *private routing* | Penerima tidak wajib punya akun Hinkal; dana mendarat di alamat publik penerima |
-| **Private Transfer** (`private_transfer`) | **Payout Mode B1:** Transfer *private → private* langsung ke Hinkal private balance peneliti | Penerima harus merupakan user Hinkal terdaftar |
-| **depositForOther** | **Payout Mode B2:** Shield dana *public → private balance* milik peneliti | Wajib meneruskan string `recipientInfo` (dari `getRecipientInfo()`) mentah tanpa trim/re-checksum |
-| **Scheduled Send** (`txCompletionTime` + `scheduleId`) | Opsional *completion deadline* untuk relayer + live status tracker (`getSendStatus(scheduleId)`) | `txCompletionTime` adalah batas waktu selesai relayer, **bukan embargo**. Embargo (`releaseAt`) ditangani di app-layer |
-| **Viewing Key** | Halaman `/audit` *read-only* bagi akuntan protokol & pajak peneliti | Terpisah dari *spending key* (hanya baca, tidak bisa membelanjakan dana) |
-| **WaaS (Opsional)** | Pengelolaan Org, Role (Security Lead vs Finance), dan Policy via enclave (`X-Stamp` Ed25519) | Core tetap dibangun modular pakai **Hinkal SDK** terlebih dahulu agar tidak terhambat *onboarding* enterprise |
+| **Private Balance** (`deposit` / shield & unshield) | Holds the project organization's bounty cash | The *"Bounty Pool"* is app-layer budget bookkeeping; there is no separate vault object in Hinkal |
+| **Private Send Batch** (`private_send`) | **Payout Mode A:** pay one or many recipients (Finder + Triager) to public BNB addresses with *private routing* | Recipients do not need a Hinkal account; funds land at the recipient's public address |
+| **Private Transfer** (`private_transfer`) | **Payout Mode B1:** direct *private → private* transfer into the researcher's Hinkal private balance | Recipient must be a registered Hinkal user |
+| **depositForOther** | **Payout Mode B2:** shield *public → private balance* owned by the researcher | Must forward the `recipientInfo` string (from `getRecipientInfo()`) raw, without trimming/re-checksumming |
+| **Scheduled Send** (`txCompletionTime` + `scheduleId`) | Optional *completion deadline* for the relayer + live status tracker (`getSendStatus(scheduleId)`) | `txCompletionTime` is the relayer's completion deadline, **not** an embargo. Embargo (`releaseAt`) is handled at the app layer |
+| **Viewing Key** | *Read-only* `/audit` page for protocol accountants & researcher taxes | Separate from the *spending key* (read-only, cannot spend funds) |
+| **WaaS (Optional)** | Org management, Roles (Security Lead vs Finance), Policy via enclave (`X-Stamp` Ed25519) | The core is built modularly on the **Hinkal SDK** first so it is not blocked by enterprise *onboarding* |
 
 ---
 
 ## 5. Privacy Design & Trust Limits
 
 > [!NOTE]
-> Bagian ini akan ditampilkan langsung di UI Pongo (tab **Privacy Model**) dan `README.md` untuk menjawab rubrik penilaian Hinkal secara transparan.
+> This section is shown directly in the Pongo UI (the **Privacy Model** tab) and in `README.md` to answer Hinkal's scoring rubric transparently.
 
-* **Yang Terlindungi:**
-  1. Keterkaitan on-chain (*sender-recipient graph*) antara dompet treasury protokol dan dompet *white-hat researcher*.
-  2. Saldo operasional kas bounty milik protokol serta nominal pembagian hadiah antar-peneliti dalam satu batch.
-  3. Saldo akhir penerima jika peneliti memilih **Payout Mode B** (`private_transfer` / `depositForOther`).
-* **Batasan (*Limits*) yang Dinyatakan Jujur:**
-  1. **Embargo (`releaseAt`)** adalah *app-layer queue + role approval gate* (bukan *trustless smart-contract timelock*).
-  2. **`txCompletionTime`** mengatur target waktu penyelesaian oleh relayer, bukan kunci klaim pasca-tanggal.
-  3. Pada **Payout Mode A (`private_send`)**, dana mendarat di alamat publik BNB — UI Pongo akan memberi peringatan agar peneliti menggunakan *fresh address*.
-  4. Aktivitas *top-up/shield* awal tetap tercatat di on-chain saat dilakukan, sehingga protokol disarankan mengisi *private balance* sebelum insiden terjadi.
+* **Protected:**
+  1. The on-chain *sender-recipient graph* between the protocol treasury wallet and the *white-hat researcher* wallet.
+  2. The protocol's operating bounty balance and per-researcher split amounts within a batch.
+  3. The recipient's final balance if the researcher chooses **Payout Mode B** (`private_transfer` / `depositForOther`).
+* **Honest Limits:**
+  1. **Embargo (`releaseAt`)** is an *app-layer queue + role approval gate* (not a *trustless smart-contract timelock*).
+  2. **`txCompletionTime`** sets the relayer's target completion time, not a post-date claim lock.
+  3. In **Payout Mode A (`private_send`)**, funds land at a public BNB address — the Pongo UI warns researchers to use a *fresh address*.
+  4. The initial *top-up/shield* activity is still recorded on-chain when it happens, so protocols should pre-fund their *private balance* before an incident occurs.
 
 ---
 
-## 6. Sitemap MVP & Skema Database Ringkas
+## 6. MVP Sitemap & Concise Database Schema
 
-### Halaman Utama (4 Route + 1 Info Panel)
-1. **`/` — Explore Bounties:** Daftar program bug bounty aktif (dengan 2–3 *showcase listings*), filter severity/status, dan tombol **Create Bounty Program**.
-2. **`/programs/[id]` — Program Detail & Submit:** Scope kontrak, tabel reward per severity (`Critical / High / Medium / Low`), dan form submit laporan bug + pilihan tujuan pembayaran (*Fresh Public BNB Address* atau *Hinkal `recipientInfo`*).
+### Main Pages (4 Routes + 1 Info Panel)
+1. **`/` — Explore Bounties:** list of active bug bounty programs (with 2–3 *showcase listings*), severity/status filters, and a **Create Bounty Program** button.
+2. **`/programs/[id]` — Program Detail & Submit:** contract scope, reward table per severity (`Critical / High / Medium / Low`), and a bug report submission form + payout destination choice (*Fresh Public BNB Address* or *Hinkal `recipientInfo`*).
 3. **`/dashboard` — Protocol Console:**
-   * *Private Balance Card* (saldo privat + tombol Shield/Top-up).
-   * *Triage & Embargo Queue* (ubah status laporan, atur `releaseAt`, lihat countdown embargo).
-   * *Payout Executor & Live Tracker* (pilih 1 atau multi-penerima, pilih Mode A/B, opsional `txCompletionTime`, polling status `scheduleId`).
-4. **`/audit` — Selective Disclosure Verifier:** Input Viewing Key untuk melihat ringkasan transaksi yang sah (*read-only*).
+   * *Private Balance Card* (private balance + Shield/Top-up button).
+   * *Triage & Embargo Queue* (change report status, set `releaseAt`, see the embargo countdown).
+   * *Payout Executor & Live Tracker* (pick 1 or many recipients, choose Mode A/B, optional `txCompletionTime`, poll `scheduleId` status).
+4. **`/audit` — Selective Disclosure Verifier:** input a Viewing Key to view a legitimate summary of transactions (*read-only*).
 
-### Tabel Database Inti (Prisma + SQLite/PostgreSQL)
+### Core Database Tables (Prisma + SQLite/PostgreSQL)
 * `programs`: `id`, `name`, `slug`, `ownerWallet`, `scopeJson`, `rewardTiersJson`, `allocatedBudget`, `status`, `createdAt`
 * `reports`: `id`, `programId`, `title`, `severity`, `pocSummary`, `payoutMode` (`PUBLIC_ROUTING` | `SHIELDED_BALANCE`), `recipientAddress`, `recipientInfoRaw`, `status` (`SUBMITTED` | `TRIAGING` | `EMBARGOED` | `READY` | `PAID` | `REJECTED`), `releaseAt`, `createdAt`
 * `payouts`: `id`, `programId`, `reportIdsJson`, `recipientsJson`, `totalAmount`, `tokenAddress`, `mode` (`PRIVATE_SEND_BATCH` | `PRIVATE_TRANSFER` | `DEPOSIT_FOR_OTHER`), `txCompletionTime`, `scheduleId`, `txHash`, `status`, `createdAt`
@@ -130,16 +130,21 @@ flowchart TD
 
 ---
 
-## 7. Alur Eksekusi 6 Tahap & Pembagian Peran Agent (27 Des 2026 – 14 Jan 2027)
+## 7. Six-Stage Execution Plan & Agent Roles (27 Dec 2026 – 14 Jan 2027)
 
 > [!TIP]
-> **Keputusan Teknis:** Pongo **tidak membuat custom smart contract penyimpanan dana** — seluruh transaksi privat langsung berjalan di smart contract resmi Hinkal di BNB Mainnet (`chainId: 56`).
+> **Technical Decision:** Pongo **does not create a custom smart contract to hold funds** — all private transactions run directly through Hinkal's official smart contracts on BNB Mainnet (`chainId: 56`).
 
-| Tahap | Fokus Pekerjaan | PIC / Agent | Output Terukur |
+| Stage | Work Focus | PIC / Agent | Measurable Output |
 | :---: | :--- | :---: | :--- |
-| **1** | **Riset & POC Integrasi Hinkal** *(pengganti smart contract)* — verifikasi SDK/WaaS di BNB Mainnet (`Private Balance`, `private_send`, `private_transfer` / `depositForOther`, `scheduleId`, `Viewing Key`) | **Hermes** | POC berhasil jalan & terverifikasi di BNB Mainnet |
-| **2** | **Coding Backend & Logic Web** — database (`programs`, `reports`, `payouts`, `approval_logs`), API triage, app-layer embargo (`releaseAt`), dan Hinkal Adapter | **Hermes** | API & business logic siap dihubungkan ke frontend |
-| **3** | **Integrasi Logic ke UI/UX** — 4 halaman utama (`/`, `/programs/[id]`, `/dashboard`, `/audit`) + panel *Privacy Model & Limits* + wallet connect | **Hermes** | Aplikasi end-to-end berjalan mulus di browser |
-| **4** | **Audit Web & Privacy Flow** — security review (auth/role, validasi input, keamanan `recipientInfo`/keys, akurasi klaim privasi & batasan) | **Mistral** | Laporan audit bersih & seluruh temuan kritis diperbaiki |
-| **5** | **Testing Live di BNB Mainnet** — uji transaksi real nominal kecil (\$1–\$5), polling `scheduleId` hingga `completed`, verifikasi Viewing Key | **Tim / Final QA** | Bukti tx hash BNB Mainnet & screenshot terverifikasi |
-| **6** | **Bundle GitHub & Pembuatan Video Demo** — rapikan repo & `README.md` (termasuk Privacy Design & Limits), deploy live web, produksi video pitch/demo 2–3 menit, buat X post, submit HackQuest (target **14 Jan 2027**) | **Antigravity** | 4 link wajib HackQuest lengkap & siap dinilai juri |
+| **1** | **Hinkal Research & POC Integration** *(instead of a smart contract)* — verify the SDK/WaaS on BNB Mainnet (`Private Balance`, `private_send`, `private_transfer` / `depositForOther`, `scheduleId`, `Viewing Key`) | **Hermes** | Working POC verified on BNB Mainnet |
+| **2** | **Backend & Web Logic Coding** — database (`programs`, `reports`, `payouts`, `approval_logs`), triage API, app-layer embargo (`releaseAt`), and the Hinkal Adapter | **Hermes** | API & business logic ready to wire into the frontend |
+| **3** | **Logic-to-UI/UX Integration** — the 4 main pages (`/`, `/programs/[id]`, `/dashboard`, `/audit`) + *Privacy Model & Limits* panel + wallet connect | **Hermes** | End-to-end app running smoothly in the browser |
+| **4** | **Web & Privacy Flow Audit** — security review (auth/role, input validation, `recipientInfo`/key safety, accuracy of privacy claims & limits) | **Mistral** | Clean audit report & all critical findings fixed |
+| **5** | **Live Testing on BNB Mainnet** — real transactions with small amounts (\$1–\$5), poll `scheduleId` to `completed`, verify the Viewing Key | **Team / Final QA** | BNB Mainnet tx hash evidence & verified screenshots |
+| **6** | **GitHub Bundle & Demo Video Production** — tidy repo & `README.md` (including Privacy Design & Limits), deploy the live web, produce a 2–3 minute pitch/demo video, write the X post, submit to HackQuest (target **14 Jan 2027**) | **Antigravity** | All 4 mandatory HackQuest links complete & judge-ready |
+
+
+---
+
+*Note: this file is an English translation of the original Indonesian blueprint written by Nes; structure and substance are unchanged. The original also listed the database fields `approval_logs.actorRole` values etc. — kept verbatim above.*

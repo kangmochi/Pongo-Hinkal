@@ -4,7 +4,7 @@ import { resolveActor } from "@/lib/actor";
 import { triageActionSchema } from "@/lib/validation";
 import { triageReport } from "@/lib/services";
 
-/** PATCH = aksi triage role-gated (SECURITY_LEAD / FINANCE) + approval_logs. */
+/** PATCH = role-gated triage action (SECURITY_LEAD / FINANCE) + approval_logs. */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const { id } = await ctx.params;

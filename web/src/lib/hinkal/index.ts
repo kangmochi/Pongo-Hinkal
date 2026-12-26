@@ -12,7 +12,7 @@ export function getAdapter(): HinkalAdapter {
   return cached;
 }
 
-/** Untuk test: pasang adapter sendiri lalu reset dengan setAdapter(null). */
+/** For tests: inject an adapter, then reset with setAdapter(null). */
 export function setAdapter(a: HinkalAdapter | null): void {
   cached = a;
 }

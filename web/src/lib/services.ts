@@ -36,7 +36,7 @@ export async function createProgram(input: {
     });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      throw conflict("SLUG_TAKEN", `slug ${input.slug} sudah dipakai`);
+      throw conflict("SLUG_TAKEN", `slug ${input.slug} is already taken`);
     }
     throw e;
   }
@@ -61,7 +61,7 @@ export async function getProgram(id: string) {
     where: { id },
     include: { reports: { orderBy: { createdAt: "desc" } }, _count: { select: { reports: true } } },
   });
-  if (!program) throw notFound("PROGRAM_NOT_FOUND", `program ${id} tidak ada`);
+  if (!program) throw notFound("PROGRAM_NOT_FOUND", `program ${id} not found`);
   const payouts = await prisma.payout.findMany({ where: { programId: id }, orderBy: { createdAt: "desc" } });
   const spent = payouts.filter((p) => p.status !== "FAILED").reduce((a, p) => a + BigInt(p.totalAmount), 0n);
   return {
@@ -88,10 +88,10 @@ export async function submitReport(
   },
 ) {
   const program = await prisma.program.findUnique({ where: { id: programId } });
-  if (!program) throw notFound("PROGRAM_NOT_FOUND", `program ${programId} tidak ada`);
+  if (!program) throw notFound("PROGRAM_NOT_FOUND", `program ${programId} not found`);
   if (program.status !== "ACTIVE") throw conflict("PROGRAM_NOT_ACTIVE", `program status ${program.status}`);
   const tiers = JSON.parse(program.rewardTiersJson) as Record<string, string>;
-  if (!tiers[input.severity]) throw badRequest("TIER_NOT_OFFERED", `program tidak menawarkan severity ${input.severity}`);
+  if (!tiers[input.severity]) throw badRequest("TIER_NOT_OFFERED", `program does not offer severity ${input.severity}`);
   return prisma.report.create({
     data: {
       programId,
@@ -114,7 +114,7 @@ export async function listReports(filter: { programId?: string; status?: string 
 
 export async function getReport(id: string) {
   const report = await prisma.report.findUnique({ where: { id } });
-  if (!report) throw notFound("REPORT_NOT_FOUND", `report ${id} tidak ada`);
+  if (!report) throw notFound("REPORT_NOT_FOUND", `report ${id} not found`);
   const logs = await prisma.approvalLog.findMany({ where: { entityId: id }, orderBy: { timestamp: "asc" } });
   return { ...report, embargo: embargoState(report), approvalLogs: logs };
 }
@@ -125,9 +125,9 @@ export async function triageReport(
   actor: { role: Role; address: string | null },
 ) {
   const report = await prisma.report.findUnique({ where: { id } });
-  if (!report) throw notFound("REPORT_NOT_FOUND", `report ${id} tidak ada`);
+  if (!report) throw notFound("REPORT_NOT_FOUND", `report ${id} not found`);
   if (report.payoutId && input.action !== "RELEASE") {
-    throw conflict("REPORT_IN_PAYOUT", `report ${id} sudah masuk payout ${report.payoutId}`);
+    throw conflict("REPORT_IN_PAYOUT", `report ${id} is already in payout ${report.payoutId}`);
   }
   const releaseAt = input.releaseAt ? new Date(input.releaseAt) : undefined;
   const { to } = applyTriageAction(report, input.action, actor.role, { releaseAt, reason: input.reason });
@@ -135,7 +135,7 @@ export async function triageReport(
   const updated = await prisma.$transaction(async (tx) => {
     const r = await tx.report.update({
       where: { id },
-      // EMBARGO set releaseAt; EARLY_RELEASE melucuti embargo (releaseAt = sekarang)
+      // EMBARGO sets releaseAt; EARLY_RELEASE lifts the embargo (releaseAt = now)
       data: {
         status: to,
         ...(input.action === "EMBARGO" ? { releaseAt } : {}),
@@ -161,15 +161,15 @@ export async function createPayout(
   input: { programId: string; reportIds: string[]; mode: import("./constants").PayoutMode; txCompletionTime?: string },
   actor: { role: Role; address: string | null },
 ) {
-  if (actor.role !== "FINANCE") throw new AppError("ROLE_NOT_ALLOWED", "payout hanya boleh FINANCE", 403);
+  if (actor.role !== "FINANCE") throw new AppError("ROLE_NOT_ALLOWED", "payout is FINANCE-only", 403);
   const program = await prisma.program.findUnique({ where: { id: input.programId } });
-  if (!program) throw notFound("PROGRAM_NOT_FOUND", `program ${input.programId} tidak ada`);
+  if (!program) throw notFound("PROGRAM_NOT_FOUND", `program ${input.programId} not found`);
   if (program.status !== "ACTIVE") throw conflict("PROGRAM_NOT_ACTIVE", `program status ${program.status}`);
 
   const reports = await prisma.report.findMany({ where: { id: { in: input.reportIds } } });
   if (reports.length !== input.reportIds.length) {
     const missing = input.reportIds.filter((id) => !reports.some((r) => r.id === id));
-    throw notFound("REPORT_NOT_FOUND", `report tidak ada: ${missing.join(", ")}`);
+    throw notFound("REPORT_NOT_FOUND", `reports not found: ${missing.join(", ")}`);
   }
 
   const active = await prisma.payout.findMany({ where: { programId: program.id, status: { not: "FAILED" } } });
@@ -177,7 +177,7 @@ export async function createPayout(
 
   const plan = planPayout({ program, reports, spentSoFar, mode: input.mode });
   const completion = input.txCompletionTime ? new Date(input.txCompletionTime) : undefined;
-  if (completion && completion.getTime() <= Date.now()) throw badRequest("COMPLETION_IN_PAST", "txCompletionTime harus di masa depan");
+  if (completion && completion.getTime() <= Date.now()) throw badRequest("COMPLETION_IN_PAST", "txCompletionTime must be in the future");
 
   const payout = await prisma.payout.create({
     data: {
@@ -217,7 +217,7 @@ export async function createPayout(
       return updated;
     }
 
-    // Mode B: single report, langsung dapat tx hash
+    // Mode B: single report, tx hash returned directly
     const r = plan.recipients[0] as { recipientInfoRaw: string; amount: string };
     const res =
       plan.mode === "PRIVATE_TRANSFER"
@@ -233,13 +233,13 @@ export async function createPayout(
     return updated;
   } catch (e) {
     await prisma.payout.update({ where: { id: payout.id }, data: { status: "FAILED" } });
-    throw new AppError("ADAPTER_ERROR", `adapter gagal: ${(e as Error).message}`, 502);
+    throw new AppError("ADAPTER_ERROR", `adapter failed: ${(e as Error).message}`, 502);
   }
 }
 
 export async function pollPayout(id: string) {
   const payout = await prisma.payout.findUnique({ where: { id } });
-  if (!payout) throw notFound("PAYOUT_NOT_FOUND", `payout ${id} tidak ada`);
+  if (!payout) throw notFound("PAYOUT_NOT_FOUND", `payout ${id} not found`);
   if (payout.status !== "PENDING" || !payout.scheduleId) return payout;
 
   const adapter = getAdapter();
@@ -247,8 +247,8 @@ export async function pollPayout(id: string) {
   try {
     status = await adapter.getSendStatus(payout.scheduleId);
   } catch (e) {
-    // API Hinkal bisa balas 5xx sesaat — jangan crash poller
-    throw new AppError("STATUS_UNAVAILABLE", `status schedule belum bisa diambil: ${(e as Error).message}`, 502);
+    // Hinkal API may return a transient 5xx — never crash the poller
+    throw new AppError("STATUS_UNAVAILABLE", `schedule status unavailable: ${(e as Error).message}`, 502);
   }
   const items = status.transactions ?? [];
   const all = (s: string) => items.length > 0 && items.every((t) => t.status === s);
@@ -295,7 +295,7 @@ export async function auditSummary(viewingKey: string, chainId = BNB_CHAIN_ID) {
     chainId,
     adapter: adapter.kind,
     viewingKeyAccepted: true,
-    note: adapter.kind === "mock" ? "adapter mock — saldo privat tidak tersedia di mode ini" : null,
+    note: adapter.kind === "mock" ? "mock adapter — private balances are not available in this mode" : null,
     privateBalances: balances,
     balanceError,
     publicPayoutLedger: payouts,

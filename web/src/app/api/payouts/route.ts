@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   });
 }
 
-/** POST = eksekusi payout (hanya FINANCE). Mode A → PENDING + scheduleId; Mode B → COMPLETED + txHash. */
+/** POST = execute a payout (FINANCE only). Mode A -> PENDING + scheduleId; Mode B -> COMPLETED + txHash. */
 export async function POST(req: Request) {
   return handle(async () => {
     const actor = resolveActor(req);

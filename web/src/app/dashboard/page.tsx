@@ -58,9 +58,9 @@ const LEADERBOARD = [
 
 const SEVERITY_FILTERS = ["ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
 const PAYOUT_MODES = [
-  { id: "PRIVATE_SEND_BATCH", label: "PRIVATE SEND BATCH (MODE A)", desc: "1..n alamat publik, batch privat" },
-  { id: "PRIVATE_TRANSFER", label: "PRIVATE TRANSFER (MODE B1)", desc: "private → private Hinkal, 1 report" },
-  { id: "DEPOSIT_FOR_OTHER", label: "DEPOSIT FOR OTHER (MODE B2)", desc: "public → private peneliti, 1 report" },
+  { id: "PRIVATE_SEND_BATCH", label: "PRIVATE SEND BATCH (MODE A)", desc: "1..n public addresses, private batch" },
+  { id: "PRIVATE_TRANSFER", label: "PRIVATE TRANSFER (MODE B1)", desc: "private → private on Hinkal, 1 report" },
+  { id: "DEPOSIT_FOR_OTHER", label: "DEPOSIT FOR OTHER (MODE B2)", desc: "public → researcher private balance, 1 report" },
 ];
 
 function localDatetime(offsetMinutes = 60): string {
@@ -154,7 +154,7 @@ export default function DashboardPage() {
     setBusy(true);
     try {
       await apiCall(`/api/reports/${id}/triage`, { method: "PATCH", headers: headers(), body: JSON.stringify(body) });
-      toast("ok", `Triage ${body.action} berhasil`);
+      toast("ok", `Triage ${body.action} succeeded`);
       if (drawerId) {
         const d = await apiCall<{ report: Report }>(`/api/reports/${id}`);
         setDrawer(d.report);
@@ -170,11 +170,11 @@ export default function DashboardPage() {
   const toggleSelect = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   const executePayout = async () => {
-    if (selected.length === 0) return toast("err", "Pilih minimal 1 report READY (centang di tabel)");
+    if (selected.length === 0) return toast("err", "Select at least 1 READY report (checkbox in the table)");
     const chosen = reports.filter((r) => selected.includes(r.id));
     const programIds = new Set(chosen.map((r) => r.programId));
-    if (programIds.size > 1) return toast("err", "Payout hanya untuk report dari 1 program yang sama");
-    if (payoutMode !== "PRIVATE_SEND_BATCH" && chosen.length !== 1) return toast("err", "Mode B hanya mendukung 1 report per payout");
+    if (programIds.size > 1) return toast("err", "A payout can only include reports from the same program");
+    if (payoutMode !== "PRIVATE_SEND_BATCH" && chosen.length !== 1) return toast("err", "Mode B supports exactly 1 report per payout");
     setBusy(true);
     try {
       const body: Record<string, unknown> = {
@@ -186,7 +186,7 @@ export default function DashboardPage() {
       const res = await apiCall<{ payout: Payout }>("/api/payouts", { method: "POST", headers: headers(), body: JSON.stringify(body) });
       setLastPayout(res.payout);
       setSelected([]);
-      toast("ok", `Payout ${res.payout.mode} dibuat (${res.payout.status})`);
+      toast("ok", `Payout ${res.payout.mode} created (${res.payout.status})`);
       await load();
     } catch (e) {
       toast("err", (e as Error).message);
@@ -252,7 +252,7 @@ export default function DashboardPage() {
           <p className="font-mono text-[10px] text-ink/65 mt-2">
             HINKAL SHIELDED · <span className="pill pill-mock">MOCK ADAPTER</span>
           </p>
-          <button className="zbtn zbtn-lime zbtn-sm mt-2" onClick={() => toast("info", "Top-up butuh HINKAL_ADAPTER=sdk + treasury berisi dana (live test Tahap 5)")}>
+          <button className="zbtn zbtn-lime zbtn-sm mt-2" onClick={() => toast("info", "Top-up requires HINKAL_ADAPTER=sdk + a funded treasury (Stage 5 live test)")}>
             + SHIELD / TOP-UP
           </button>
         </div>
@@ -286,8 +286,8 @@ export default function DashboardPage() {
           </div>
           <p className="text-[12px] mt-2 leading-snug pr-16">
             {reports.length === 0
-              ? "Belum ada laporan masuk. Submit dari halaman program."
-              : `${reports.length} laporan tercatat · ${reports.filter((r) => r.status === "PAID").length} sudah dibayar privat.`}
+              ? "No reports yet. Submit one from a program page."
+              : `${reports.length} reports tracked · ${reports.filter((r) => r.status === "PAID").length} paid privately.`}
           </p>
           <Starburst label="PRIVATE!" bg="#B8FF57" rotate={8} size={70} className="absolute -right-2 -bottom-2 opacity-95" />
         </div>
@@ -321,9 +321,9 @@ export default function DashboardPage() {
             {loaded && filtered.length === 0 && (
               <div className="p-8 text-center">
                 <BugIcon size={40} className="mx-auto mb-2" />
-                <p className="font-bold">Tidak ada report yang cocok.</p>
+                <p className="font-bold">No matching reports.</p>
                 <p className="text-sm text-ink/70">
-                  Submit laporan baru di <Link className="underline font-bold" href="/#programs">halaman program</Link>.
+                  Submit a new report from a <Link className="underline font-bold" href="/#programs">program page</Link>.
                 </p>
               </div>
             )}
@@ -418,7 +418,7 @@ export default function DashboardPage() {
                 </li>
               ))}
             </ul>
-            <p className="font-mono text-[10px] text-ink/55 mt-2">dummy data — diganti saat indexer tersedia</p>
+            <p className="font-mono text-[10px] text-ink/55 mt-2">dummy data — replaced once an indexer is live</p>
           </div>
 
           <div className="hidden lg:block">
@@ -509,7 +509,7 @@ function PayoutExecutor(props: {
         <span className={`pill ${role === "FINANCE" ? "pill-ready" : "pill-low"}`}>{role === "FINANCE" ? "FINANCE" : "VIEW ONLY"}</span>
       </div>
       <p className="text-[12px] text-ink/75 leading-snug mb-2">
-        Centang report berstatus <b>READY</b> di tabel kiri, pilih mode, lalu eksekusi. Payload dikirim sebagai role <span className="font-mono">FINANCE</span>.
+        Tick <b>READY</b> reports in the table, pick a mode, then execute. The payload is sent as role <span className="font-mono">FINANCE</span>.
       </p>
       <div className="grid gap-1.5">
         {PAYOUT_MODES.map((m) => (
@@ -611,7 +611,7 @@ function ReportDetail({
 
       <div className="grid gap-1 font-mono text-[11px]">
         <p className="break-all"><span className="text-ink/60">recipient: </span>{report.recipientAddress}</p>
-        {report.recipientInfoRaw && <p className="break-all"><span className="text-ink/60">recipientInfoRaw: </span>{shortAddr(report.recipientInfoRaw, 18, 12)} <span className="text-ink/50">(tersimpan raw)</span></p>}
+        {report.recipientInfoRaw && <p className="break-all"><span className="text-ink/60">recipientInfoRaw: </span>{shortAddr(report.recipientInfoRaw, 18, 12)} <span className="text-ink/50">(stored raw)</span></p>}
         {report.releaseAt && (
           <p>
             <span className="text-ink/60">releaseAt: </span>
@@ -653,7 +653,7 @@ function ReportDetail({
               <div className="border-2 border-dashed border-ink rounded-lg p-2.5 bg-paper grid gap-2">
                 <label>
                   <span className="zlabel">Early release — alasan (khusus FINANCE)</span>
-                  <input className="zinput py-1.5! text-[12px]" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="patch sudah live di mainnet" />
+                  <input className="zinput py-1.5! text-[12px]" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="patch is live on mainnet" />
                 </label>
                 <button className="zbtn zbtn-coral zbtn-sm" disabled={busy} onClick={() => triage(report.id, { action: "EARLY_RELEASE", reason })}>
                   EARLY RELEASE (FINANCE + alasan)
@@ -667,10 +667,10 @@ function ReportDetail({
             </button>
           )}
           {st === "READY" && (
-            <p className="text-[12px] text-ink/70">Report siap dibayar — centang barisnya di tabel untuk masuk Payout Executor.</p>
+            <p className="text-[12px] text-ink/70">Report is ready for payout — tick its row in the table to load it into the Payout Executor.</p>
           )}
-          {st === "REJECTED" && <p className="text-[12px] font-bold">Report ditolak.</p>}
-          {st === "PAID" && <p className="text-[12px] font-bold">✓ Sudah dibayar privat.</p>}
+          {st === "REJECTED" && <p className="text-[12px] font-bold">Report rejected.</p>}
+          {st === "PAID" && <p className="text-[12px] font-bold">✓ Paid privately.</p>}
         </div>
       </div>
 

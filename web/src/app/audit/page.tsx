@@ -33,7 +33,7 @@ export default function AuditPage() {
     setErr(null);
     setResult(null);
     if (!/^0x[a-fA-F0-9]{64}$/.test(key.trim())) {
-      setErr("Viewing key harus 0x + 64 hex (32 byte)");
+      setErr("Viewing key must be 0x + 64 hex chars (32 bytes)");
       return;
     }
     setBusy(true);
@@ -57,8 +57,8 @@ export default function AuditPage() {
               Viewing key <span className="hl">verifier</span>
             </h1>
             <p className="mt-3 text-[15px] leading-relaxed">
-              Untuk pajak atau audit internal, bagikan <b>viewing key</b> (nullifying key Hinkal) — bukan private key.
-              Sesi read-only bisa membaca saldo privat, tapi <b>tidak bisa membelanjakan</b> dana.
+              For tax or internal audit, share a <b>viewing key</b> (Hinkal nullifying key) — never your private key.
+              A read-only session can read private balances but <b>cannot spend</b> funds.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -83,7 +83,7 @@ export default function AuditPage() {
             <button className="zbtn zbtn-lime" onClick={verify} disabled={busy}>
               {busy ? "VERIFYING…" : "VERIFY READ-ONLY ▸"}
             </button>
-            <span className="font-mono text-[11px] text-ink/65">didapat dari hinkal.getNullifyingKey() di sesi wallet pemilik</span>
+            <span className="font-mono text-[11px] text-ink/65">obtained from hinkal.getNullifyingKey() in the owner's wallet session</span>
           </div>
           {err && <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-coral/30 mt-3">✕ {err}</p>}
         </div>
@@ -107,8 +107,8 @@ export default function AuditPage() {
             {result.privateBalances.length === 0 ? (
               <p className="text-sm text-ink/70">
                 {result.adapter === "mock"
-                  ? "Adapter mock tidak memegang saldo privat — angka akan muncul saat HINKAL_ADAPTER=sdk."
-                  : "Tidak ada saldo privat non-zero untuk key ini di chain tersebut."}
+                  ? "Mock adapter holds no private balances — real numbers appear when HINKAL_ADAPTER=sdk."
+                  : "No non-zero private balances for this key on this chain."}
               </p>
             ) : (
               <table className="ztable">
@@ -133,7 +133,7 @@ export default function AuditPage() {
           <div className="zcard p-4 overflow-hidden">
             <h2 className="font-display text-xl mb-3">Public payout ledger</h2>
             {result.publicPayoutLedger.length === 0 ? (
-              <p className="text-sm text-ink/70">Belum ada payout COMPLETED di chain ini.</p>
+              <p className="text-sm text-ink/70">No COMPLETED payouts on this chain yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="ztable min-w-[620px]">
@@ -161,7 +161,7 @@ export default function AuditPage() {
               </div>
             )}
             <p className="text-[12px] text-ink/65 mt-3 leading-snug">
-              Ledger publik hanya memuat metadata payout (mode, total, tx hash) — penerima dan split per orang tidak ditampilkan.
+              The public ledger only holds payout metadata (mode, total, tx hash) — recipients and per-person splits are never shown.
             </p>
           </div>
         </section>

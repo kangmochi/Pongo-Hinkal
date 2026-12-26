@@ -1,65 +1,67 @@
-# Pongo — Confidential Web3 Bug Bounty & Security Payout (BNB Chain × Hinkal)
+# Pongo — Confidential Web3 Bug Bounty & Security Payouts (BNB Chain × Hinkal)
 
-Repo ini adalah working repo Pongo untuk **BNB Privacy Hackathon — Track Hinkal**.
-Tahap sekarang: **Tahap 3 — UI/UX** selesai (Tahap 1 riset & POC dan Tahap 2 backend juga selesai; live tx ditunda ke Tahap 5).
+Working repo for **BNB Privacy Hackathon — Hinkal Track**.
+Current stage: **Stage 3 — UI/UX done** (Stage 1 Hinkal research & POC and Stage 2 backend are done too; live mainnet tx is deferred to Stage 5).
 
-## Isi repo
+## Repo layout
 
-| Path | Isi |
+| Path | Contents |
 | --- | --- |
-| `docs/pongo_blueprint.md` | Blueprint & goals dari Nes |
-| `docs/RESEARCH-HINKAL.md` | Riset integrasi Hinkal (SDK 0.4.2, alamat BSC, pemetaan fitur→method, risiko) |
-| `docs/STAGE1-POC.md` | Hasil & bukti POC Hinkal |
-| `docs/STAGE2-BACKEND.md` | Skema DB, aturan triage/embargo/payout, referensi API, bukti verifikasi |
-| `docs/STAGE3-UI.md` | Halaman UI, sistem visual zine, penyesuaian dari prompt, bukti UI smoke |
-| `docs/DESIGN-BRIEF.md` | Brief desain (adaptasi prompt HUNTBOOK → Pongo) |
-| `docs/shots/` | Screenshot desktop 1440px & mobile 390px |
-| `docs/evidence/` | Log nyata: `poc-readonly.log`, `poc-dryrun.log`, `stage2-api-e2e.log` |
-| `docs/hinkal-sdk-docs.md` | Salinan docs SDK Hinkal untuk referensi offline |
-| `poc/` | Kode POC Hinkal (TypeScript): `poc-readonly.ts`, `poc-dryrun.ts`, `poc-live.ts` |
-| `web/` | Aplikasi Next.js 16 + Prisma (SQLite): domain logic, API, Hinkal adapter, seed, test, e2e |
+| `docs/pongo_blueprint.md` | Product blueprint & goals (English translation of Nes' original) |
+| `docs/RESEARCH-HINKAL.md` | Hinkal integration research (SDK 0.4.2, BSC addresses, feature→method map, risks) |
+| `docs/STAGE1-POC.md` | Hinkal POC results & evidence |
+| `docs/STAGE2-BACKEND.md` | DB schema, triage/embargo/payout rules, API reference, verification |
+| `docs/STAGE3-UI.md` | UI pages, zine design system, adaptations, UI smoke evidence |
+| `docs/DESIGN-BRIEF.md` | Design brief (HUNTBOOK prompt adapted to Pongo) |
+| `docs/evidence/` | Real logs: `poc-readonly.log`, `poc-dryrun.log`, `stage2-api-e2e.log`, `stage3-ui-smoke.log` |
+| `docs/shots/` | Desktop 1440px & mobile 390px screenshots |
+| `docs/hinkal-sdk-docs.md` | Offline copy of the Hinkal SDK docs |
+| `poc/` | Hinkal POC scripts (TypeScript): `poc-readonly.ts`, `poc-dryrun.ts`, `poc-live.ts` |
+| `web/` | Next.js 16 + Prisma (SQLite) app: domain logic, API, Hinkal adapter, seed/demo data, tests, UI |
 
-## Status per tahap
+## Status per stage
 
-### Tahap 1 — Riset & POC Hinkal (selesai, live ditunda)
-- [x] SDK `@hinkal/common@0.4.2` jalan di Node 22 + ethers 6 terhadap BNB mainnet (chainId 56).
-- [x] Kontrak Hinkal BSC diverifikasi ada on-chain; `recipientInfo`, viewing key read-only, private balance read.
-- [x] Calldata unsigned: `deposit`, `depositForOther`; fee quote via `getFeeStructure`.
-- [x] Pemetaan: `private_send` → `depositAndWithdraw` + `checkSendTransactionStatus`; `private_transfer` → `transfer`.
-- [ ] Transaksi live BNB mainnet (ditunda ke Tahap 5, butuh wallet treasury berisi dana).
+### Stage 1 — Hinkal research & POC (done; live tx deferred)
+- [x] `@hinkal/common@0.4.2` runs on Node 22 + ethers 6 against BNB mainnet (chainId 56).
+- [x] Hinkal BSC contracts verified on-chain; `recipientInfo`, read-only viewing key, private balance read.
+- [x] Unsigned calldata: `deposit`, `depositForOther`; fee quote via `getFeeStructure`.
+- [x] Mapping: `private_send` → `depositAndWithdraw` + `checkSendTransactionStatus`; `private_transfer` → `transfer`.
+- [ ] Live BNB mainnet tx (deferred to Stage 5, needs a funded treasury wallet).
 
-### Tahap 3 — UI/UX (selesai)
-- [x] 4 halaman blueprint: `/` (landing + explore + create program), `/programs/[id]` (scope, tiers, submit report), `/dashboard` (triage queue + drawer role actions + payout executor + poll tracker), `/audit` (viewing key verifier).
-- [x] Gaya zine/marker: kertas krem + grid, border tinta, hard shadow, palet lime/butter/coral/sky, font Archivo Black + Space Grotesk + JetBrains Mono, doodle SVG, logo gorilla Pongo.
-- [x] Panel Privacy Model & Limits, footer Network status, Leaderboard dummy (sementara, sesuai instruksi).
-- [x] Terverifikasi: 15 unit test, 30 assertion E2E API, 11/11 UI smoke via Chrome CDP, screenshot 1440px & 390px.
+### Stage 2 — Backend & web logic (done)
+- [x] Prisma schema: `Program`, `Report`, `Payout`, `ApprovalLog` (amounts are wei strings).
+- [x] Domain logic: triage state machine + role gate (SECURITY_LEAD / FINANCE), app-layer embargo (`releaseAt`), payout planner (Mode A batch, Mode B1/B2, budget guard).
+- [x] Hinkal adapter: `mock` (dev/test) + `sdk` (wraps `@hinkal/common`, enabled via `HINKAL_ADAPTER=sdk`).
+- [x] 12 API routes (`/api/programs`, `/api/reports`, `/api/payouts`, `/api/audit`, `/api/health`).
+- [x] Verified: 15 unit tests + 30 E2E assertions, clean `next build`.
 
-### Tahap 2 — Backend & Logic Web (selesai)
-- [x] Prisma schema: `Program`, `Report`, `Payout`, `ApprovalLog` (angka = string wei).
-- [x] Domain: triage state machine + role gate (SECURITY_LEAD / FINANCE), embargo app-layer (`releaseAt`), payout planner (Mode A batch, Mode B1/B2, budget guard).
-- [x] Hinkal adapter: `mock` (dev/test) + `sdk` (bungkus `@hinkal/common`, aktif via `HINKAL_ADAPTER=sdk`).
-- [x] 12 route API (`/api/programs`, `/api/reports`, `/api/payouts`, `/api/audit`, `/api/health`).
-- [x] Verifikasi: 15 unit test + 30 assertion E2E, `next build` sukses.
+### Stage 3 — UI/UX (done)
+- [x] 4 blueprint pages: `/` (landing + explore + create program), `/programs/[id]` (scope, tiers, submit report), `/dashboard` (triage queue + role-action drawer + payout executor + poll tracker), `/audit` (viewing key verifier).
+- [x] Zine/marker style: cream graph paper, ink borders, hard shadows, lime/butter/coral/sky palette, Archivo Black + Space Grotesk + JetBrains Mono, SVG doodles, Pongo gorilla logo.
+- [x] Privacy Model & Limits panel, footer Network status, dummy Leaderboard (temporary, per Nes' instruction).
+- [x] Verified: 15 unit tests, 30 API E2E assertions, 11/11 UI smoke via Chrome CDP, 1440px & 390px screenshots.
 
-## Cara jalan cepat
+## Quick start
 
 ```bash
-# Tahap 1 — POC Hinkal (aman, tanpa dana)
+# Stage 1 — Hinkal POC (safe, no funds)
 cd poc && npm install
 npm run poc:readonly
 npm run poc:dryrun
 
-# Tahap 2 — Web backend
+# Stage 2/3 — Web app
 cd web && npm install
-cp .env.example .env && npx prisma db push && npx tsx prisma/seed.ts
+cp .env.example .env && npx prisma db push
+npx tsx prisma/seed.ts        # 2 showcase programs (CoinSwap DEX, Aurora Lending)
+npx tsx prisma/demo-data.ts   # optional: 8 demo reports + 1 completed payout
 npm test && npm run build
-npm start                                  # http://127.0.0.1:3000
-BASE_URL=http://127.0.0.1:3000 npm run e2e  # terminal lain
+npm start                     # http://127.0.0.1:3000
+BASE_URL=http://127.0.0.1:3000 npm run e2e   # in another terminal
 ```
 
-Live test Hinkal: lihat `docs/STAGE1-POC.md` (3 guard: `CONFIRM_LIVE=pongo`, `POC_MAX_USD=5`, cek gas).
-Detail API & aturan bisnis: lihat `docs/STAGE2-BACKEND.md`.
+Live Hinkal test: see `docs/STAGE1-POC.md` (3 guards: `CONFIRM_LIVE=pongo`, `POC_MAX_USD=5`, gas check).
+API reference & business rules: see `docs/STAGE2-BACKEND.md`.
 
-## Catatan privasi
+## Privacy notes
 
-`.env`, cache SDK, database SQLite lokal, dan hasil live test (berisi viewing key) tidak pernah di-commit.
+`.env`, SDK caches, the local SQLite database, and live-test outputs (which contain viewing keys) are never committed.

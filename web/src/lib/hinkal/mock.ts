@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type { FeeQuote, HinkalAdapter, SendStatus, SendStatusValue, TokenBalance } from "./types";
 
 /**
- * Adapter tiruan untuk dev/test tanpa dana.
- * Deterministik: tx hash = sha256(input); status schedule naik per poll:
+ * Mock adapter for dev/test without funds.
+ * Deterministic: tx hash = sha256(input); schedule status advances per poll:
  *   poll1 pending → poll2 processing → poll3 sent_on_chain → poll4 completed
  */
 export class MockHinkalAdapter implements HinkalAdapter {
@@ -59,6 +59,6 @@ export class MockHinkalAdapter implements HinkalAdapter {
   }
 
   async readOnlyBalances(_viewingKey: string, _chainId: number): Promise<TokenBalance[]> {
-    return []; // mock tidak memegang saldo
+    return []; // mock holds no balances
   }
 }

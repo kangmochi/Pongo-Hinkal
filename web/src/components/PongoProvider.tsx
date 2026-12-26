@@ -66,7 +66,7 @@ export function PongoProvider({ children }: { children: ReactNode }) {
     if (!eth) {
       setAddress(DEMO_ADDRESS);
       setDemoWallet(true);
-      toast("info", "No EVM wallet detected — memakai demo address");
+      toast("info", "No EVM wallet detected — using a demo address");
       return;
     }
     try {
@@ -78,10 +78,10 @@ export function PongoProvider({ children }: { children: ReactNode }) {
         localStorage.setItem("pongo_address", accs[0]);
       } catch {}
       const chain = (await eth.request({ method: "eth_chainId" })) as string;
-      if (chain !== "0x38") toast("info", "Wallet bukan di BNB Smart Chain (chain 56) — cek network");
-      else toast("ok", "Wallet terhubung di BNB Smart Chain");
+      if (chain !== "0x38") toast("info", "Wallet is not on BNB Smart Chain (chain 56) — check your network");
+      else toast("ok", "Wallet connected on BNB Smart Chain");
     } catch {
-      toast("err", "Koneksi wallet dibatalkan");
+      toast("err", "Wallet connection cancelled");
     }
   }, [toast]);
 

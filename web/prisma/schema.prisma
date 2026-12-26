@@ -1,6 +1,6 @@
 // Pongo — Prisma schema (Tahap 2)
-// SQLite untuk MVP/hackathon; ganti provider ke "postgresql" saat deploy.
-// Semua angka token disimpan sebagai string desimal (wei) agar aman untuk bigint.
+// SQLite for the MVP/hackathon; switch the provider to "postgresql" when deploying.
+// All token amounts are stored as decimal strings (wei) so bigint stays safe.
 
 generator client {
   provider = "prisma-client-js"
@@ -16,9 +16,9 @@ model Program {
   name             String
   slug             String   @unique
   ownerWallet      String
-  scopeJson        String // string[] kontrak/asset dalam scope, mis. [{name,address,url}]
-  rewardTiersJson  String // {"CRITICAL":"5000000000000000000000", ...} satuan terkecil token
-  allocatedBudget  String // budget total bounty pool, satuan terkecil token
+  scopeJson        String // in-scope contracts/assets, e.g. [{name,address,url}]
+  rewardTiersJson  String // {"CRITICAL":"5000000000000000000000", ...} in token base units
+  allocatedBudget  String // total bounty pool budget, in token base units
   tokenAddress     String // 0x55d3...7955 (USDT BSC) / 0x0000... (native)
   chainId          Int      @default(56)
   status           String   @default("ACTIVE") // ACTIVE | PAUSED | CLOSED
@@ -34,8 +34,8 @@ model Report {
   severity        String // CRITICAL | HIGH | MEDIUM | LOW
   pocSummary      String
   payoutMode      String // PUBLIC_ROUTING | SHIELDED_BALANCE
-  recipientAddress String // alamat publik penerima (Mode A) — wajib diisi
-  recipientInfoRaw String? // string Hinkal recipientInfo apa adanya (Mode B)
+  recipientAddress String // recipient public address (Mode A) - required
+  recipientInfoRaw String? // Hinkal recipientInfo string, as received (Mode B)
   status          String   @default("SUBMITTED") // SUBMITTED | TRIAGING | EMBARGOED | READY | PAID | REJECTED
   releaseAt       DateTime? // embargo deadline (app-layer)
   payoutId        String?
@@ -46,7 +46,7 @@ model Payout {
   id                String   @id @default(cuid())
   programId         String
   reportIdsJson     String // string[]
-  recipientsJson    String // [{address?, recipientInfoRaw?, amount}] — nominal per penerima tidak pernah bocor publik
+  recipientsJson    String // [{address?, recipientInfoRaw?, amount}] - per-recipient amounts are never exposed publicly
   totalAmount       String
   tokenAddress      String
   chainId           Int      @default(56)
@@ -61,7 +61,7 @@ model Payout {
 
 model ApprovalLog {
   id           String   @id @default(cuid())
-  entityId     String // id report/payout yang terdampak
+  entityId     String // affected report/payout id
   actorRole    String // SECURITY_LEAD | FINANCE
   actorAddress String?
   action       String

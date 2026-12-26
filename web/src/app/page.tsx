@@ -20,25 +20,25 @@ const STEPS = [
   {
     n: "01",
     title: "Pick a Program",
-    body: "Baca scope, tabel reward per severity (Critical → Low), dan sisa budget pool program.",
+    body: "Read the scope, reward tiers per severity (Critical → Low), and the program's remaining pool budget.",
     icon: <TargetIcon size={38} />,
   },
   {
     n: "02",
     title: "Submit PoC",
-    body: "Kirim laporan bug + pilih cara dibayar: fresh public BNB address (Mode A) atau Hinkal shielded balance (Mode B).",
+    body: "Submit a bug report and pick how to get paid: a fresh public BNB address (Mode A) or a Hinkal shielded balance (Mode B).",
     icon: <DocumentBugIcon size={38} />,
   },
   {
     n: "03",
     title: "Triaged & Embargoed",
-    body: "Security lead menilai, embargo (releaseAt) menahan payout sampai patch siap — tercatat di approval log.",
+    body: "The security lead triages it; an embargo (releaseAt) holds the payout until the patch is ready — all logged in the approval trail.",
     icon: <ShieldLockIcon size={38} />,
   },
   {
     n: "04",
     title: "Paid Privately",
-    body: "Finance mengeksekusi payout dari private balance lewat Hinkal. Split multi-penerima dalam satu batch.",
+    body: "Finance executes the payout from the private balance via Hinkal. Multi-recipient splits go out in a single batch.",
     icon: <CoinIcon size={38} />,
   },
 ];
@@ -61,9 +61,9 @@ export default async function Home() {
             <span className="hl">Leak Nothing.</span>
           </h1>
           <p className="mt-5 text-[17px] max-w-[520px] leading-relaxed">
-            Pongo adalah platform <b>confidential bug bounty</b> di BNB Smart Chain. Dana bounty tersimpan di private
-            balance Hinkal — payout ke white-hat tidak meninggalkan jejak yang menghubungkan treasury protokol ke
-            dompet peneliti.
+            Pongo is a <b>confidential bug bounty</b> platform on BNB Smart Chain. Bounty funds sit in a Hinkal
+            private balance — payouts to white-hats leave no on-chain trail linking the protocol treasury to the
+            researcher's wallet.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="#programs" className="zbtn zbtn-lime">
@@ -138,8 +138,8 @@ export default async function Home() {
         {programs.length === 0 ? (
           <div className="zcard p-8 text-center">
             <BugIcon size={46} className="mx-auto mb-3" />
-            <p className="font-display text-xl">Belum ada program aktif</p>
-            <p className="text-sm mt-1">Klik + CREATE PROGRAM untuk membuat bounty pool pertama.</p>
+            <p className="font-display text-xl">No active programs yet</p>
+            <p className="text-sm mt-1">Click + CREATE PROGRAM to create the first bounty pool.</p>
           </div>
         ) : (
           <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">

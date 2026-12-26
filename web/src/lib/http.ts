@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { AppError, badRequest } from "./errors";
 import type { ZodType } from "zod";
 
-/** Bungkus route handler: AppError → JSON {error, code}, error lain → 500. */
+/** Wrap a route handler: AppError -> JSON {error, code}, anything else -> 500. */
 export async function handle(fn: () => Promise<NextResponse | Response>): Promise<Response> {
   try {
     return await fn();
@@ -15,13 +15,13 @@ export async function handle(fn: () => Promise<NextResponse | Response>): Promis
   }
 }
 
-/** Parse JSON body dengan schema zod; gagal → 400 dengan pesan jelas. */
+/** Parse a JSON body with a zod schema; failure -> 400 with a clear message. */
 export async function parseBody<T>(req: Request, schema: ZodType<T>): Promise<T> {
   let raw: unknown;
   try {
     raw = await req.json();
   } catch {
-    throw badRequest("BAD_JSON", "body bukan JSON valid");
+    throw badRequest("BAD_JSON", "body is not valid JSON");
   }
   const r = schema.safeParse(raw);
   if (!r.success) {

@@ -6,15 +6,15 @@ const U = 10n ** 18n;
 const USDT = "0x55d398326f99059fF775485246999027B3197955";
 const addr = (n: number) => "0x" + String(n).padStart(40, "0");
 
-// 2 showcase listings supaya direktori hidup (blueprint Goal 2)
+// 2 showcase listings so the directory feels alive (blueprint Goal 2)
 const programs = [
   {
-    name: "KopiSwap DEX",
-    slug: "kopiswap-dex",
+    name: "CoinSwap DEX",
+    slug: "coinswap-dex",
     ownerWallet: addr(1001),
     scopeJson: JSON.stringify([
-      { name: "KopiSwap Router", address: addr(2001) },
-      { name: "KopiSwap Vault", address: addr(2002) },
+      { name: "CoinSwap Router", address: addr(2001) },
+      { name: "CoinSwap Vault", address: addr(2002) },
     ]),
     rewardTiersJson: JSON.stringify({ CRITICAL: (5000n * U).toString(), HIGH: (2000n * U).toString(), MEDIUM: (500n * U).toString(), LOW: (100n * U).toString() }),
     allocatedBudget: (25000n * U).toString(),

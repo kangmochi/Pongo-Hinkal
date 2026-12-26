@@ -66,8 +66,8 @@ export function Footer() {
             </div>
             <p className="text-[11px] mt-2 text-ink/70 leading-snug">
               {health?.hinkalAdapter === "mock"
-                ? "Mock adapter aktif: demo tanpa dana. Live payout perlu HINKAL_ADAPTER=sdk + treasury."
-                : "Hinkal SDK adapter aktif (BNB mainnet)."}
+                ? "Mock adapter active: fundless demo. Live payouts need HINKAL_ADAPTER=sdk + a funded treasury."
+                : "Hinkal SDK adapter active (BNB mainnet)."}
             </p>
           </div>
         </div>

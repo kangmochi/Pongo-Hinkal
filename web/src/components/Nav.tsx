@@ -50,7 +50,7 @@ export function Nav() {
           {address ? (
             <button
               className="zbtn zbtn-sm font-mono!"
-              title={demoWallet ? "Demo address (tidak ada wallet EVM terdeteksi)" : address}
+              title={demoWallet ? "Demo address (no EVM wallet detected)" : address}
               onClick={disconnect}
             >
               <span className="inline-block h-2 w-2 rounded-full bg-lime border border-ink" />

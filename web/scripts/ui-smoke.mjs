@@ -40,7 +40,7 @@ await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1200, de
 // ---------- 1. Dashboard: payout Mode A via UI ----------
 await send("Page.navigate", { url: "http://127.0.0.1:3100/dashboard" });
 await sleep(2500);
-// profil browser bisa menyimpan role dari run sebelumnya → reset ke default FINANCE
+// the browser profile may keep a role from a previous run → reset to default FINANCE
 await evalJs("localStorage.removeItem('pongo_role'); localStorage.removeItem('pongo_address'); location.reload();");
 await sleep(3000);
 check((await evalJs("document.body.innerText.includes('Triage & embargo queue')")), "dashboard loads");
@@ -66,33 +66,33 @@ await sleep(3000);
 await evalJs(`(() => { const row=[...document.querySelectorAll('tbody tr')].find(tr=>tr.innerText.includes('SUBMITTED')); row.click(); })()`);
 await sleep(1500);
 check((await evalJs("document.body.innerText.includes('REPORT DETAIL')")), "row click opens report drawer");
-// default role FINANCE → START_TRIAGE harus ditolak
+// default role FINANCE → START_TRIAGE must be rejected
 await evalJs(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('START TRIAGE')); b.click(); })()`);
 await sleep(1500);
-check((await evalJs("document.body.innerText.includes('ROLE_NOT_ALLOWED') || document.body.innerText.includes('tidak boleh')")), "FINANCE START_TRIAGE ditolak (toast error)");
+check((await evalJs("document.body.innerText.includes('not allowed') || document.body.innerText.includes('ROLE_NOT_ALLOWED')")), "FINANCE START_TRIAGE rejected (error toast)");
 // switch role → SECURITY_LEAD, retry
 await evalJs(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='SECURITY_LEAD'); b.click(); })()`);
 await sleep(400);
 await evalJs(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('START TRIAGE')); b.click(); })()`);
 await sleep(2000);
-check((await evalJs("document.body.innerText.includes('Triage START_TRIAGE berhasil') || document.body.innerText.includes('TRIAGING')")), "SECURITY_LEAD START_TRIAGE berhasil");
+check((await evalJs("document.body.innerText.includes('Triage START_TRIAGE succeeded') || document.body.innerText.includes('TRIAGING')")), "SECURITY_LEAD START_TRIAGE succeeded");
 
 // ---------- 3. Program page: submit report form ----------
 await send("Page.navigate", { url: "http://127.0.0.1:3100/" });
 await sleep(2500);
-await evalJs(`(() => { const a=[...document.querySelectorAll('a')].find(x=>x.textContent.includes('KopiSwap DEX')); a.click(); })()`);
+await evalJs(`(() => { const a=[...document.querySelectorAll('a')].find(x=>x.textContent.includes('CoinSwap DEX')); a.click(); })()`);
 await sleep(3000);
 check((await evalJs("document.body.innerText.includes('Submit a report')")), "program page opens from landing");
 await evalJs(`(() => {
   const set=(el,v)=>{const d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value'); d.set.call(el,v); el.dispatchEvent(new Event('input',{bubbles:true}));};
   set(document.querySelector('input[placeholder^="Reentrancy in withdraw"]'), 'UI smoke test — missing access control');
-  set(document.querySelector('textarea[placeholder^="1. Deploy attacker"]'), 'Langkah reproduksi: panggil setOwner() tanpa cek msg.sender dari kontrak attacker.');
+  set(document.querySelector('textarea[placeholder^="1. Deploy attacker"]'), 'Reproduction steps: call setOwner() without a msg.sender check from an attacker contract.');
   set(document.querySelector('input[placeholder="0x…"]'), '0x0000000000000000000000000000000000000777');
 })()`);
 await sleep(300);
 await evalJs(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('SUBMIT REPORT')); b.click(); })()`);
 await sleep(2500);
-check((await evalJs("document.body.innerText.includes('Report tersimpan')")), "submit report via UI berhasil (status SUBMITTED)");
+check((await evalJs("document.body.innerText.includes('Report saved')")), "submit report via UI succeeds (status SUBMITTED)");
 
 // ---------- 4. Audit page: viewing key ----------
 await send("Page.navigate", { url: "http://127.0.0.1:3100/audit" });

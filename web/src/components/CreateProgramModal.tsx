@@ -7,7 +7,7 @@ import { apiCall } from "./ui";
 
 const USDT = "0x55d398326f99059fF775485246999027B3197955";
 
-/** "5000" / "5000.5" → string wei (18 desimal) tanpa float. */
+/** "5000" / "5000.5" → wei string (18 decimals) without floats. */
 function toUnits(human: string, decimals = 18): string {
   const [w, f = ""] = human.trim().split(".");
   if (!/^[0-9]+$/.test(w || "0") || !/^[0-9]*$/.test(f)) return "";
@@ -57,7 +57,7 @@ export function CreateProgramModal() {
         const [n, a] = l.split("|").map((x) => x?.trim());
         return /^0x[a-fA-F0-9]{40}$/.test(a ?? "") ? { name: n, address: a } : { name: n || l };
       });
-    if (scopeItems.length === 0) return setErr("Scope minimal 1 baris (format: Nama | 0xAlamat opsional)");
+    if (scopeItems.length === 0) return setErr("Scope needs at least 1 line (format: Name | 0xAddress optional)");
     const body = {
       name: name.trim(),
       slug: slug.trim(),
@@ -72,12 +72,12 @@ export function CreateProgramModal() {
       allocatedBudget: toUnits(budget),
       tokenAddress: USDT,
     };
-    if (!body.ownerWallet) return setErr("Owner wallet wajib (atau klik Connect Wallet dulu)");
-    if (!body.allocatedBudget || Object.values(body.rewardTiers).some((v) => !v)) return setErr("Nominal tier/budget tidak valid");
+    if (!body.ownerWallet) return setErr("Owner wallet is required (or click Connect Wallet first)");
+    if (!body.allocatedBudget || Object.values(body.rewardTiers).some((v) => !v)) return setErr("Invalid tier/budget amount");
     setBusy(true);
     try {
       await apiCall("/api/programs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      toast("ok", `Program "${body.name}" dibuat`);
+      toast("ok", `Program "${body.name}" created`);
       setCreateOpen(false);
       setName("");
       setSlug("");
@@ -112,7 +112,7 @@ export function CreateProgramModal() {
                   setName(e.target.value);
                   if (!slugTouched) setSlug(slugify(e.target.value));
                 }}
-                placeholder="KopiSwap DEX"
+                placeholder="CoinSwap DEX"
               />
             </label>
             <label>
@@ -124,7 +124,7 @@ export function CreateProgramModal() {
                   setSlugTouched(true);
                   setSlug(e.target.value);
                 }}
-                placeholder="kopiswap-dex"
+                placeholder="coinswap-dex"
               />
             </label>
           </div>
@@ -133,8 +133,8 @@ export function CreateProgramModal() {
             <input className="zinput font-mono text-[13px]" value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="0x…" />
           </label>
           <label>
-            <span className="zlabel">Scope — 1 baris per target: Nama | 0xAlamat (opsional)</span>
-            <textarea className="zinput min-h-[74px] font-mono text-[12px]" value={scope} onChange={(e) => setScope(e.target.value)} placeholder={"KopiSwap Router | 0x…\nKopiSwap Vault | 0x…"} />
+            <span className="zlabel">Scope — one line per target: Name | 0xAddress (optional)</span>
+            <textarea className="zinput min-h-[74px] font-mono text-[12px]" value={scope} onChange={(e) => setScope(e.target.value)} placeholder={"Swap Router | 0x…\nVault | 0x…"} />
           </label>
           <div>
             <span className="zlabel">Reward tiers (USDT)</span>

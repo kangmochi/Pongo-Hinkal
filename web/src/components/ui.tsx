@@ -24,7 +24,7 @@ export function StatusPill({ value }: { value: string }) {
   return <span className={`pill ${map[value] ?? "pill-low"}`}>{value}</span>;
 }
 
-/** wei/base-unit string → human string dengan pemisah ribuan. */
+/** wei/base-unit string -> human string with thousands separators. */
 export function fmtUnits(raw: string, decimals = 18, maxFrac = 2): string {
   try {
     const v = BigInt(raw);

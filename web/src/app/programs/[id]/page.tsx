@@ -107,7 +107,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
             ))}
           </ul>
           <p className="text-[12px] text-ink/70 mt-3 leading-snug">
-            Laporan di luar daftar kontrak di atas dianggap out-of-scope oleh security lead.
+            Reports outside the contracts above are considered out-of-scope by the security lead.
           </p>
         </div>
 
@@ -136,7 +136,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
             </tbody>
           </table>
           <p className="text-[12px] text-ink/70 mt-3 leading-snug">
-            Reward dibayar dari private balance protokol melalui Hinkal — nominal per penerima tidak tampil di tabel publik.
+            Rewards are paid from the protocol's private balance through Hinkal — per-recipient amounts never appear in the public table.
           </p>
         </div>
       </section>
@@ -151,7 +151,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
             <span className="pill pill-low">{program._count.reports}</span>
           </div>
           {program.reports.length === 0 ? (
-            <p className="text-sm text-ink/70 py-6 text-center">Belum ada laporan. Jadi yang pertama!</p>
+            <p className="text-sm text-ink/70 py-6 text-center">No reports yet. Be the first!</p>
           ) : (
             <div className="overflow-x-auto -mx-4 px-4">
               <table className="ztable min-w-[470px]">
@@ -189,7 +189,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
             </div>
           )}
           <p className="text-[12px] text-ink/65 mt-3 leading-snug">
-            recipientInfoRaw tidak pernah ditampilkan di halaman publik. Aksi triage ada di Protocol Console.
+            recipientInfoRaw is never shown on public pages. Triage actions live in the Protocol Console.
           </p>
         </div>
       </section>

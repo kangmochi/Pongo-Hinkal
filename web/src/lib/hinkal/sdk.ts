@@ -1,15 +1,15 @@
 /**
- * Adapter Hinkal SDK asli (BNB mainnet, chainId 56) — dibungkus supaya route
- * handler tidak pernah menyentuh @hinkal/common langsung.
+ * Real Hinkal SDK adapter (BNB mainnet, chainId 56) - wrapped so route
+ * handlers never touch @hinkal/common directly.
  *
- * Catatan dari riset Tahap 1 (docs/RESEARCH-HINKAL.md):
- *  - build ESM @hinkal/common crash di Node murni (named import @coral-xyz/anchor),
- *    jadi SDK dimuat lewat build CJS + require path (sama seperti poc/src/sdk.ts).
- *  - map method: private_send → depositAndWithdraw + checkSendTransactionStatus,
- *    private_transfer → transfer, depositForOther → depositForOther.
- *  - recipientInfoRaw diteruskan mentah (jangan trim/reformat).
+ * Notes from Stage 1 research (docs/RESEARCH-HINKAL.md):
+ *  - the ESM build of @hinkal/common crashes in plain Node (named import @coral-xyz/anchor),
+ *    so the SDK is loaded through its CJS build + require path (same as poc/src/sdk.ts).
+ *  - method map: private_send -> depositAndWithdraw + checkSendTransactionStatus,
+ *    private_transfer -> transfer, depositForOther -> depositForOther.
+ *  - recipientInfoRaw is passed through raw (never trim/reformat).
  *
- * Hanya dipakai kalau HINKAL_ADAPTER=sdk + TREASURY_PRIVATE_KEY terisi.
+ * Only used when HINKAL_ADAPTER=sdk and TREASURY_PRIVATE_KEY is set.
  */
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -19,7 +19,7 @@ import type { FeeQuote, HinkalAdapter, SendStatus, TokenBalance } from "./types"
 const nodeRequire = createRequire(import.meta.url);
 const NATIVE = "0x0000000000000000000000000000000000000000";
 
-/** Resolve at runtime only (turbopack/webpack tidak boleh mem-bundle SDK ini). */
+/** Resolve at runtime only (turbopack/webpack must not bundle this SDK). */
 function runtimeRequire(id: string): any {
   return nodeRequire(id);
 }
@@ -39,7 +39,7 @@ export class SdkHinkalAdapter implements HinkalAdapter {
 
   constructor() {
     const key = process.env.TREASURY_PRIVATE_KEY;
-    if (!key) throw new Error("TREASURY_PRIVATE_KEY wajib untuk HINKAL_ADAPTER=sdk");
+    if (!key) throw new Error("TREASURY_PRIVATE_KEY is required for HINKAL_ADAPTER=sdk");
     const chainId = Number(process.env.CHAIN_ID || 56);
     this.provider = new ethers.JsonRpcProvider(process.env.BNB_RPC_URL || "https://bsc-dataseed.bnbchain.org", chainId, {
       staticNetwork: true,

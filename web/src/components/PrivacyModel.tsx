@@ -1,16 +1,16 @@
 import { ShieldLockIcon, CrossbonesIcon } from "./Doodles";
 
 const HIDDEN = [
-  "On-chain link (sender ↔ recipient graph) antara treasury protokol dan wallet white-hat.",
-  "Saldo operasional kas bounty protokol dan nominal split antar-peneliti dalam satu batch.",
-  "Saldo akhir penerima kalau peneliti memilih Payout Mode B (private_transfer / depositForOther).",
+  "The on-chain link (sender ↔ recipient graph) between the protocol treasury and the white-hat wallet.",
+  "The protocol's operating bounty balance and per-researcher split amounts within a batch.",
+  "The recipient's final balance when they choose Payout Mode B (private_transfer / depositForOther).",
 ];
 
 const LIMITS = [
-  "Embargo (releaseAt) adalah app-layer queue + role approval gate — bukan trustless timelock.",
-  "txCompletionTime hanya batas waktu relayer, bukan kunci klaim pasca-tanggal.",
-  "Mode A (private_send): dana mendarat di alamat publik BNB — pakai fresh address.",
-  "Top-up / shield awal tetap tercatat on-chain saat dilakukan.",
+  "Embargo (releaseAt) is an app-layer queue + role approval gate — not a trustless timelock.",
+  "txCompletionTime is only the relayer's completion deadline, not a post-date claim lock.",
+  "Mode A (private_send): funds land at a public BNB address — always use a fresh address.",
+  "The initial top-up / shield is still recorded on-chain when it happens.",
 ];
 
 export function PrivacyModel() {

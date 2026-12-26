@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 
 const ink = "#111111";
 
-/** Ikon bug garis tinta kecil (dipakai di badge/langkah). */
+/** Small ink-line bug icon (used in badges/steps). */
 export function BugIcon({ size = 28, className }: { size?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" stroke={ink} strokeWidth="2.2" strokeLinecap="round" className={className}>
@@ -14,7 +14,7 @@ export function BugIcon({ size = 28, className }: { size?: number; className?: s
   );
 }
 
-/** Stiker starburst komik. */
+/** Comic starburst sticker. */
 export function Starburst({
   label,
   bg = "#FFD93D",
@@ -54,7 +54,7 @@ export function Starburst({
   );
 }
 
-/** Ilustrasi hero: CRT retro + kaca pembesar di atas bug + halftone. */
+/** Hero illustration: retro CRT + magnifying glass over a bug + halftone. */
 export function HeroArt({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 420 300" className={className} role="img" aria-label="Retro computer with a magnifying glass over a bug" fill="none">
