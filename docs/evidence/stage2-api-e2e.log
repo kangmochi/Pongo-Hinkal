@@ -1,32 +1,64 @@
-PASS  health: adapter mock
-PASS  create program 201
+ 1498957Environment variables loaded from .env
+PASS  health: mock adapter
+PASS  mutating route without session → 401
+PASS  forged bearer token rejected
+PASS  forged x-actor-role header ignored → 401
+PASS  allowlisted lead wallet signs in as SECURITY_LEAD
+PASS  allowlisted finance wallet signs in as FINANCE
+PASS  non-allowlisted wallet signs in as USER
+PASS  signature by wrong wallet rejected
+PASS  nonce + valid signature accepted
+PASS  replayed nonce rejected
+PASS  session endpoint returns server-side role
+PASS  program owner = signed-in wallet (client-supplied ownerWallet ignored)
+PASS  new program starts PENDING_FUNDING
 PASS  duplicate slug → 409
-PASS  list programs includes new one
-PASS  bad report body → 400 VALIDATION_ERROR
-PASS  SHIELDED_BALANCE without recipientInfoRaw → 400
-PASS  submit reports (A + B raw recipientInfo kept as-is)
-PASS  triage without role header → 403
-PASS  FINANCE START_TRIAGE → 403
-PASS  SECURITY_LEAD START_TRIAGE → TRIAGING
+PASS  report on PENDING_FUNDING program → 409
+PASS  non-owner cannot activate program
+PASS  owner activates program (mock mode)
+PASS  PUBLIC_ROUTING with own address → 201
+PASS  recipient != session without signature → 403 RECIPIENT_PROOF_REQUIRED
+PASS  recipient != session with valid recipientSignature → 201
+PASS  SHIELDED_BALANCE with a public address → 400
+PASS  recipientInfoRaw with whitespace → 400
+PASS  valid SHIELDED_BALANCE report stores info only (no public address)
+PASS  public LOW report submitted
+PASS  public report list reachable
+PASS  public report list omits pocSummary / recipient fields
+PASS  staff report list includes pocSummary
+PASS  reports located
+PASS  USER cannot triage
+PASS  FINANCE cannot START_TRIAGE
+PASS  SECURITY_LEAD START_TRIAGE
 PASS  EMBARGO without releaseAt → 400
-PASS  EMBARGO with releaseAt → EMBARGOED
-PASS  RELEASE sebelum releaseAt → 409 EMBARGO_NOT_OVER
-PASS  after releaseAt passes → READY & payable
-PASS  EARLY_RELEASE SECURITY_LEAD → 403
-PASS  EARLY_RELEASE FINANCE + alasan → READY
-PASS  payout oleh SECURITY_LEAD → 403
-PASS  Mode A payout (1 report) → PENDING + scheduleId
-PASS  double payout on same report → 409 ALREADY_PAID
-PASS  SHIELDED_BALANCE report can also use Mode A (public address)
-PASS  poll 4x → COMPLETED + txHash
-PASS  report r1 → PAID after payout completed
-PASS  Mode B on a PUBLIC_ROUTING report → 409 RECIPIENT_INFO_REQUIRED
-PASS  Mode B1 PRIVATE_TRANSFER → COMPLETED + txHash
-PASS  report B1 → PAID
-PASS  Mode B2 DEPOSIT_FOR_OTHER + txCompletionTime → COMPLETED
-PASS  budget accounting: committed 270, remaining 130
-PASS  LOW payout (10) still fits the remaining budget of 80
-PASS  approval_logs recorded (3 successful actions, role+address)
-PASS  REJECT a report already in a payout → 409 REPORT_IN_PAYOUT
+PASS  SECURITY_LEAD sets final severity + EMBARGO
+PASS  anonymous GET of embargoed report reveals only id/status
+PASS  public program page data hides embargoed report metadata
+PASS  public program payouts omit recipientsJson/scheduleId
+PASS  RELEASE before releaseAt → 409
+PASS  RELEASE after releaseAt → READY
+PASS  split sum != tier → 409 ALLOCATION_SUM_MISMATCH
+PASS  duplicate split role → 409
+PASS  80/20 Finder + Triager split saved
+PASS  FINANCE cannot set allocations
+PASS  SECURITY_LEAD cannot execute payout
+PASS  SHIELDED report via Mode A → 409 MODE_MISMATCH
+PASS  PUBLIC report via Mode B → 409 MODE_MISMATCH
+PASS  Mode A payout: PENDING with 2 split items
+PASS  second payout for the same allocation → 409 (idempotent guard)
+PASS  poll 4x → all items COMPLETED + payout COMPLETED
+PASS  report PAID only after all split items completed
+PASS  Mode B payout: PENDING with item SENT (tx hash only)
+PASS  Mode B report NOT PAID from tx hash alone
+PASS  Mode B poll 1: receipt confirmations < required → still PENDING
+PASS  Mode B poll 2: receipt confirmed → COMPLETED
+PASS  Mode B report PAID after receipt verification
+PASS  anonymous payout detail omits items and scheduleId
+PASS  staff payout detail includes items + scheduleId
+PASS  budget committed = 200 (split) + 10 (shielded)
+PASS  GET /api/audit?viewingKey=... no longer exists (405)
+PASS  all-zero viewing key rejected
+PASS  mock audit returns FORMAT_VALID (never 'accepted/verified')
 
-E2E OK — 30 assertions passed
+E2E OK — 60 assertions passed
+API E2E passed on port 3100
