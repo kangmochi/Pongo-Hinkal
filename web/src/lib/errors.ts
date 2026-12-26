@@ -9,6 +9,8 @@ export class AppError extends Error {
 }
 
 export const badRequest = (code: string, msg: string) => new AppError(code, msg, 400);
-export const notFound = (code: string, msg: string) => new AppError(code, msg, 404);
+export const unauthorized = (code: string, msg: string) => new AppError(code, msg, 401);
 export const forbidden = (code: string, msg: string) => new AppError(code, msg, 403);
+export const notFound = (code: string, msg: string) => new AppError(code, msg, 404);
 export const conflict = (code: string, msg: string) => new AppError(code, msg, 409);
+export const tooManyRequests = (code: string, msg: string) => new AppError(code, msg, 429);

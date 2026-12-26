@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
-import { badRequest } from "@/lib/errors";
-import { handle } from "@/lib/http";
-import { auditSummary } from "@/lib/services";
-import { viewingKeySchema } from "@/lib/validation";
+import { handle, parseBody } from "@/lib/http";
+import { enforceRateLimit } from "@/lib/ratelimit";
+import { auditSchema } from "@/lib/validation";
+import { auditVerify } from "@/lib/services";
 
-/** GET /api/audit?viewingKey=0x... - selective disclosure read-only. */
-export async function GET(req: Request) {
+/** POST /api/audit { viewingKey } — key travels in the body, never in a URL/query string. */
+export async function POST(req: Request) {
   return handle(async () => {
-    const key = new URL(req.url).searchParams.get("viewingKey") ?? "";
-    const parsed = viewingKeySchema.safeParse(key);
-    if (!parsed.success) throw badRequest("BAD_VIEWING_KEY", "viewingKey must be 0x + 64 hex chars");
-    return NextResponse.json(await auditSummary(parsed.data));
+    enforceRateLimit(req, "audit", 30);
+    const { viewingKey } = await parseBody(req, auditSchema);
+    return NextResponse.json(await auditVerify(viewingKey));
   });
 }

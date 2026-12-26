@@ -47,12 +47,13 @@ async function main() {
 
   console.log("[3] recipientInfo (Mode B target string, pass raw):");
   const recipientInfo = hinkal.getRecipientInfo();
-  line("recipientInfo", recipientInfo);
+  // sensitive material is redacted from logs on purpose
+  line("recipientInfo", `${recipientInfo.slice(0, 10)}…[redacted ${recipientInfo.length} chars]`);
   line("parts", recipientInfo.split(",").length);
 
   console.log("[4] viewing key (read-only, nullifying key):");
   const viewKey = hinkal.getNullifyingKey();
-  line("nullifyingKey", viewKey);
+  line("nullifyingKey", `${viewKey.slice(0, 10)}…[redacted ${viewKey.length} chars]`);
   const ro = await hinkalReadOnlyFromKey(wallet as any, viewKey, cfg);
   // A nullifying-key session can read balances but must not be able to derive
   // spending material (getRecipientInfo needs the spending key) or move funds.

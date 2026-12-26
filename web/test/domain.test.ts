@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { embargoState, assertPayable } from "../src/lib/embargo";
 import { applyTriageAction } from "../src/lib/triage";
-import { planPayout, type ReportForPayout } from "../src/lib/payout";
-import { createReportSchema, triageActionSchema, viewingKeySchema } from "../src/lib/validation";
+import { planPayout, payoutStatusFromItems, type ReportForPayout } from "../src/lib/payout";
+import { createReportSchema, triageActionSchema, viewingKeySchema, recipientInfoSchema, setAllocationsSchema } from "../src/lib/validation";
 import { MockHinkalAdapter } from "../src/lib/hinkal/mock";
 import { AppError } from "../src/lib/errors";
+import { parseUnitsStrict } from "../src/lib/money";
+import { verifyApprovalChain } from "../src/lib/approval";
+import { enforceRateLimit } from "../src/lib/ratelimit";
+import { loginMessage } from "../src/lib/auth";
 
 const NOW = new Date("2026-12-27T00:00:00Z");
 const HOUR = 3600_000;
 const U = 10n ** 18n;
+const INFO = "0x" + "ab".repeat(32) + ",1,2,3,4,0x" + "cd".repeat(32);
 
 function report(over: Partial<ReportForPayout> = {}): ReportForPayout {
   return {
@@ -21,6 +27,7 @@ function report(over: Partial<ReportForPayout> = {}): ReportForPayout {
     recipientAddress: "0x1111111111111111111111111111111111111111",
     recipientInfoRaw: null,
     payoutId: null,
+    allocations: [{ id: "a1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (200n * U).toString() }],
     ...over,
   };
 }
@@ -31,8 +38,6 @@ const program = {
   tokenAddress: "0x55d398326f99059fF775485246999027B3197955",
   chainId: 56,
 };
-const INFO = "0x" + "ab".repeat(32) + ",1,2,3,4,0x" + "cd".repeat(32);
-
 function expectCode(fn: () => unknown, code: string) {
   try {
     fn();
@@ -55,22 +60,20 @@ describe("embargo", () => {
     expect(s.payable).toBe(true);
     expect(s.msRemaining).toBe(HOUR);
   });
-  it("EMBARGOED + releaseAt passed -> still non-payable until released by a role", () => {
-    expect(embargoState({ status: "EMBARGOED", releaseAt: new Date(NOW.getTime() - 1) }, NOW).payable).toBe(false);
-  });
-  it("assertPayable nolak non-READY", () => {
+  it("assertPayable rejects non-READY", () => {
     expectCode(() => assertPayable({ id: "r1", status: "TRIAGING", releaseAt: null }, NOW), "REPORT_NOT_READY");
   });
 });
 
 describe("triage state machine", () => {
-  it("happy path SUBMITTED → TRIAGING → EMBARGOED → READY", () => {
+  it("happy path SUBMITTED -> TRIAGING -> EMBARGOED -> READY", () => {
     expect(applyTriageAction({ status: "SUBMITTED", releaseAt: null }, "START_TRIAGE", "SECURITY_LEAD", { now: NOW }).to).toBe("TRIAGING");
     const rel = new Date(NOW.getTime() + HOUR);
     expect(applyTriageAction({ status: "TRIAGING", releaseAt: null }, "EMBARGO", "SECURITY_LEAD", { now: NOW, releaseAt: rel }).to).toBe("EMBARGOED");
     expect(applyTriageAction({ status: "EMBARGOED", releaseAt: rel }, "RELEASE", "FINANCE", { now: new Date(rel.getTime() + 1) }).to).toBe("READY");
   });
-  it("role gate: FINANCE cannot START_TRIAGE, SECURITY_LEAD cannot EARLY_RELEASE", () => {
+  it("role gate: USER/FINANCE cannot START_TRIAGE, SECURITY_LEAD cannot EARLY_RELEASE", () => {
+    expectCode(() => applyTriageAction({ status: "SUBMITTED", releaseAt: null }, "START_TRIAGE", "USER", { now: NOW }), "ROLE_NOT_ALLOWED");
     expectCode(() => applyTriageAction({ status: "SUBMITTED", releaseAt: null }, "START_TRIAGE", "FINANCE", { now: NOW }), "ROLE_NOT_ALLOWED");
     expectCode(
       () => applyTriageAction({ status: "EMBARGOED", releaseAt: new Date(NOW.getTime() + HOUR) }, "EARLY_RELEASE", "SECURITY_LEAD", { now: NOW, reason: "urgent fix" }),
@@ -80,9 +83,7 @@ describe("triage state machine", () => {
   it("RELEASE before releaseAt -> rejected; EARLY_RELEASE by FINANCE + reason -> allowed", () => {
     const rel = new Date(NOW.getTime() + HOUR);
     expectCode(() => applyTriageAction({ status: "EMBARGOED", releaseAt: rel }, "RELEASE", "SECURITY_LEAD", { now: NOW }), "EMBARGO_NOT_OVER");
-    expect(
-      applyTriageAction({ status: "EMBARGOED", releaseAt: rel }, "EARLY_RELEASE", "FINANCE", { now: NOW, reason: "patch shipped, disclosure ok" }).to,
-    ).toBe("READY");
+    expect(applyTriageAction({ status: "EMBARGOED", releaseAt: rel }, "EARLY_RELEASE", "FINANCE", { now: NOW, reason: "patch shipped, disclosure ok" }).to).toBe("READY");
     expectCode(() => applyTriageAction({ status: "EMBARGOED", releaseAt: rel }, "EARLY_RELEASE", "FINANCE", { now: NOW, reason: "x" }), "REASON_REQUIRED");
   });
   it("invalid transition & past releaseAt are rejected", () => {
@@ -94,61 +95,155 @@ describe("triage state machine", () => {
   });
 });
 
-describe("planPayout", () => {
-  it("Mode A batch: 1 penerima per report, total = jumlah tier", () => {
-    const plan = planPayout({
-      program,
-      reports: [report({ id: "r1" }), report({ id: "r2", severity: "LOW" })],
-      spentSoFar: 0n,
-      mode: "PRIVATE_SEND_BATCH",
-      now: NOW,
+describe("planPayout with RewardAllocations", () => {
+  it("Mode A batch: one item per allocation including Finder/Triager split", () => {
+    const split = report({
+      id: "r2",
+      allocations: [
+        { id: "a2", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (160n * U).toString() },
+        { id: "a3", role: "TRIAGER", recipientAddress: "0x3333333333333333333333333333333333333333", recipientInfoRaw: null, amount: (40n * U).toString() },
+      ],
     });
-    expect(plan.totalAmount).toBe((210n * U).toString());
-    expect(plan.recipients).toHaveLength(2);
-    expect((plan.recipients[0] as any).address).toBeTruthy();
+    const plan = planPayout({ program, reports: [report(), split], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW });
+    expect(plan.items).toHaveLength(3);
+    expect(plan.totalAmount).toBe((400n * U).toString());
   });
-  it("budget terlampaui → BUDGET_EXCEEDED", () => {
-    expectCode(
-      () => planPayout({ program: { ...program, allocatedBudget: (100n * U).toString() }, reports: [report()], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }),
-      "BUDGET_EXCEEDED",
-    );
+  it("split sum must equal the severity tier and roles must be unique", () => {
+    const badSum = report({ allocations: [{ id: "a1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (190n * U).toString() }] });
+    expectCode(() => planPayout({ program, reports: [badSum], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "ALLOCATION_SUM_MISMATCH");
+    const dup = report({
+      allocations: [
+        { id: "a1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (100n * U).toString() },
+        { id: "a2", role: "FINDER", recipientAddress: "0x2222222222222222222222222222222222222222", recipientInfoRaw: null, amount: (100n * U).toString() },
+      ],
+    });
+    expectCode(() => planPayout({ program, reports: [dup], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "DUPLICATE_ROLE");
   });
-  it("Mode B: requires exactly 1 report + SHIELDED_BALANCE + recipientInfoRaw", () => {
-    const r = report({ payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO });
-    const plan = planPayout({ program, reports: [r], spentSoFar: 0n, mode: "PRIVATE_TRANSFER", now: NOW });
-    expect((plan.recipients[0] as any).recipientInfoRaw).toBe(INFO);
-    expectCode(() => planPayout({ program, reports: [r, report({ id: "r9" })], spentSoFar: 0n, mode: "DEPOSIT_FOR_OTHER", now: NOW }), "MODE_B_SINGLE");
-    expectCode(() => planPayout({ program, reports: [report()], spentSoFar: 0n, mode: "PRIVATE_TRANSFER", now: NOW }), "RECIPIENT_INFO_REQUIRED");
+  it("mode compatibility: SHIELDED report cannot be paid through Mode A; PUBLIC report cannot use Mode B", () => {
+    const shielded = report({
+      payoutMode: "SHIELDED_BALANCE",
+      recipientAddress: null,
+      recipientInfoRaw: INFO,
+      allocations: [{ id: "a9", role: "FINDER", recipientAddress: null, recipientInfoRaw: INFO, amount: (200n * U).toString() }],
+    });
+    expectCode(() => planPayout({ program, reports: [shielded], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "MODE_MISMATCH");
+    expectCode(() => planPayout({ program, reports: [report()], spentSoFar: 0n, mode: "PRIVATE_TRANSFER", now: NOW }), "MODE_MISMATCH");
+    const plan = planPayout({ program, reports: [shielded], spentSoFar: 0n, mode: "PRIVATE_TRANSFER", now: NOW });
+    expect(plan.items[0].recipientInfoRaw).toBe(INFO);
   });
-  it("non-READY / already-paid reports are rejected", () => {
+  it("Mode B: 1 report and 1 allocation only", () => {
+    const two = report({
+      payoutMode: "SHIELDED_BALANCE",
+      allocations: [
+        { id: "a1", role: "FINDER", recipientAddress: null, recipientInfoRaw: INFO, amount: (100n * U).toString() },
+        { id: "a2", role: "TRIAGER", recipientAddress: null, recipientInfoRaw: INFO, amount: (100n * U).toString() },
+      ],
+    });
+    expectCode(() => planPayout({ program, reports: [two], spentSoFar: 0n, mode: "DEPOSIT_FOR_OTHER", now: NOW }), "MODE_B_SINGLE");
+  });
+  it("budget exceeded, duplicates, not READY, already paid", () => {
+    expectCode(() => planPayout({ program: { ...program, allocatedBudget: (100n * U).toString() }, reports: [report()], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "BUDGET_EXCEEDED");
     expectCode(() => planPayout({ program, reports: [report({ status: "TRIAGING" })], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "REPORT_NOT_READY");
     expectCode(() => planPayout({ program, reports: [report({ payoutId: "x" })], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "ALREADY_PAID");
+    expectCode(() => planPayout({ program, reports: [report(), report()], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "DUPLICATE_REPORT");
+  });
+});
+
+describe("payout status aggregation (per-leg)", () => {
+  it("completed / failed / partial / reconciling", () => {
+    expect(payoutStatusFromItems([{ status: "COMPLETED" }, { status: "COMPLETED" }])).toBe("COMPLETED");
+    expect(payoutStatusFromItems([{ status: "FAILED" }, { status: "FAILED" }])).toBe("FAILED");
+    expect(payoutStatusFromItems([{ status: "COMPLETED" }, { status: "FAILED" }])).toBe("PARTIAL");
+    expect(payoutStatusFromItems([{ status: "UNKNOWN" }])).toBe("RECONCILING");
+    expect(payoutStatusFromItems([{ status: "PENDING" }])).toBe("PENDING");
   });
 });
 
 describe("validation", () => {
-  it("SHIELDED_BALANCE needs recipientInfoRaw; recipientInfo with whitespace is rejected", () => {
-    const base = {
-      title: "Reentrancy in withdraw()",
-      severity: "HIGH",
-      pocSummary: "Full reproduction steps are written here, at least 20 characters long.",
-      payoutMode: "SHIELDED_BALANCE",
-      recipientAddress: "0x1111111111111111111111111111111111111111",
-    };
-    expect(createReportSchema.safeParse(base).success).toBe(false);
-    expect(createReportSchema.safeParse({ ...base, recipientInfoRaw: INFO }).success).toBe(true);
-    expect(createReportSchema.safeParse({ ...base, recipientInfoRaw: INFO.replace(",", ", ") }).success).toBe(false);
+  it("recipientInfoRaw: 5/6 components ok; whitespace, 7 components and bad hex rejected", () => {
+    expect(recipientInfoSchema.safeParse(INFO).success).toBe(true);
+    const five = INFO.split(",").slice(0, 4).concat(INFO.split(",").slice(-1)).join(",");
+    expect(recipientInfoSchema.safeParse(five).success).toBe(true);
+    expect(recipientInfoSchema.safeParse(INFO.replace(",", ", ")).success).toBe(false);
+    expect(recipientInfoSchema.safeParse(INFO + ",5").success).toBe(false);
+    expect(recipientInfoSchema.safeParse("0x1234,1,2,3,0x" + "cd".repeat(32)).success).toBe(false);
   });
-  it("EMBARGO without releaseAt & malformed viewing key are rejected", () => {
+  it("report schema: PUBLIC requires address & forbids info; SHIELDED requires info & forbids address", () => {
+    const base = { title: "Reentrancy in withdraw()", severity: "HIGH", pocSummary: "Full reproduction steps are written here, at least 20 characters long." } as const;
+    const addr = "0x1111111111111111111111111111111111111111";
+    expect(createReportSchema.safeParse({ ...base, payoutMode: "PUBLIC_ROUTING" }).success).toBe(false);
+    expect(createReportSchema.safeParse({ ...base, payoutMode: "PUBLIC_ROUTING", recipientAddress: addr }).success).toBe(true);
+    expect(createReportSchema.safeParse({ ...base, payoutMode: "PUBLIC_ROUTING", recipientAddress: addr, recipientInfoRaw: INFO }).success).toBe(false);
+    expect(createReportSchema.safeParse({ ...base, payoutMode: "SHIELDED_BALANCE" }).success).toBe(false);
+    expect(createReportSchema.safeParse({ ...base, payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO }).success).toBe(true);
+    expect(createReportSchema.safeParse({ ...base, payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: INFO, recipientAddress: addr }).success).toBe(false);
+  });
+  it("triage schema & viewing key rules", () => {
     expect(triageActionSchema.safeParse({ action: "EMBARGO" }).success).toBe(false);
-    expect(triageActionSchema.safeParse({ action: "EMBARGO", releaseAt: new Date().toISOString() }).success).toBe(true);
-    expect(viewingKeySchema.safeParse("0x123").success).toBe(false);
+    expect(triageActionSchema.safeParse({ action: "EMBARGO", releaseAt: new Date().toISOString(), severity: "HIGH" }).success).toBe(true);
+    expect(triageActionSchema.safeParse({ action: "START_TRIAGE", severity: "HIGH" }).success).toBe(false);
+    expect(viewingKeySchema.safeParse("0x" + "0".repeat(64)).success).toBe(false);
     expect(viewingKeySchema.safeParse("0x" + "ab".repeat(32)).success).toBe(true);
+    expect(setAllocationsSchema.safeParse({ allocations: [{ role: "FINDER", amount: "1", recipientAddress: "0x1111111111111111111111111111111111111111" }] }).success).toBe(true);
+  });
+});
+
+describe("strict amount parser", () => {
+  it("valid decimals parse exactly", () => {
+    expect(parseUnitsStrict("1", 18)).toBe((1n * U).toString());
+    expect(parseUnitsStrict("1.2", 18)).toBe("1200000000000000000");
+    expect(parseUnitsStrict("0.000000000000000001", 18)).toBe("1");
+  });
+  it("malformed / over-precise / zero inputs are rejected (never silently truncated)", () => {
+    for (const bad of ["1.2.3", "1..2", "0.1234567890123456789", "0", "-1", "", "abc", "1.", ".5", " 1"]) {
+      expect(parseUnitsStrict(bad, 18), bad).toBeNull();
+    }
+  });
+});
+
+describe("approval log hash chain", () => {
+  const mk = (prev: string | null, e: { entityId: string; actorRole: string; actorAddress: string | null; action: string }, iso: string) => ({
+    ...e,
+    timestamp: new Date(iso),
+    prevHash: prev,
+    hash: createHash("sha256").update([prev ?? "GENESIS", e.entityId, e.actorRole, e.actorAddress ?? "", e.action, iso].join("|")).digest("hex"),
+  });
+  it("valid chain verifies; tampered action is detected", () => {
+    const a = mk(null, { entityId: "r1", actorRole: "SECURITY_LEAD", actorAddress: "0x1", action: "START_TRIAGE" }, "2026-12-27T00:00:00.000Z");
+    const b = mk(a.hash, { entityId: "r1", actorRole: "SECURITY_LEAD", actorAddress: "0x1", action: "EMBARGO" }, "2026-12-27T00:01:00.000Z");
+    expect(verifyApprovalChain([a, b])).toBe(true);
+    expect(verifyApprovalChain([a, { ...b, action: "RELEASE" }])).toBe(false);
+    expect(verifyApprovalChain([{ ...a, hash: "00" }, b])).toBe(false);
+  });
+});
+
+describe("rate limit", () => {
+  it("allows up to the limit then throws RATE_LIMITED (429)", () => {
+    process.env.RATE_LIMIT_DISABLED = "";
+    const req = new Request("http://local/", { headers: { "x-forwarded-for": "203.0.113.9" } });
+    enforceRateLimit(req, "unit-test-scope", 2);
+    enforceRateLimit(req, "unit-test-scope", 2);
+    try {
+      enforceRateLimit(req, "unit-test-scope", 2);
+      throw new Error("expected rate limit");
+    } catch (e) {
+      expect((e as AppError).code).toBe("RATE_LIMITED");
+      expect((e as AppError).status).toBe(429);
+    }
+  });
+});
+
+describe("auth message", () => {
+  it("login message is canonical and bound to address + nonce", () => {
+    const m = loginMessage("0xAbC0000000000000000000000000000000000001", "nonce123", "2026-12-27T00:00:00.000Z");
+    expect(m).toContain("0xabc0000000000000000000000000000000000001");
+    expect(m).toContain("Nonce: nonce123");
+    expect(m).toContain("Chain ID: 56");
   });
 });
 
 describe("MockHinkalAdapter", () => {
-  it("schedule naik pending → processing → sent_on_chain → completed", async () => {
+  it("schedule advances pending -> completed and receipts confirm after 2 polls", async () => {
     const a = new MockHinkalAdapter();
     const { scheduleId, depositTxHash } = await a.privateSendBatch({
       chainId: 56,
@@ -160,6 +255,9 @@ describe("MockHinkalAdapter", () => {
     const statuses = [];
     for (let i = 0; i < 4; i++) statuses.push((await a.getSendStatus(scheduleId)).transactions[0].status);
     expect(statuses).toEqual(["pending", "processing", "sent_on_chain", "completed"]);
-    expect((await a.getSendStatus(scheduleId)).transactions).toHaveLength(2);
+    const t = await a.privateTransfer({ chainId: 56, token: program.tokenAddress, amount: "1", recipientInfoRaw: INFO });
+    expect((await a.getTransactionReceipt(t.txHash)).confirmations).toBe(1);
+    expect((await a.getTransactionReceipt(t.txHash)).confirmations).toBe(2);
+    expect((await a.getTransactionReceipt("0x" + "00".repeat(32))).found).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * LIVE POC — real BNB Smart Chain mainnet (chainId 56) transactions.
  *
- * !! MOVES REAL FUNDS (default 2.5 USDT + ~0.001 BNB gas/fees) !!
+ * !! MOVES REAL FUNDS (default 3.0 USDT across 4 legs + ~0.001 BNB gas/fees) !!
  * Requires:
  *   POC_PRIVATE_KEY   funded wallet (treasury)
  *   POC_SECOND_ADDRESS  a second public address that receives Mode A payouts
@@ -55,7 +55,8 @@ async function pollStatus(hinkal: any, scheduleId: string, timeoutMs = 15 * 60_0
 
 async function main() {
   if (process.env.CONFIRM_LIVE !== "pongo") throw new Error("Set CONFIRM_LIVE=pongo to run live POC");
-  assertBudget(SHIELD_USD + MODE_A_TOTAL_USD + MODE_B_USD);
+  // every token leg is summed (steps 3 and 4 each move MODE_B_USD) + fee haircut checked inside assertBudget
+  assertBudget(SHIELD_USD + MODE_A_TOTAL_USD + MODE_B_USD + MODE_B_USD);
 
   const provider = new ethers.JsonRpcProvider(BNB_RPC, BNB_CHAIN_ID, { staticNetwork: true });
   const wallet = new ethers.Wallet(requireEnv("POC_PRIVATE_KEY"), provider);

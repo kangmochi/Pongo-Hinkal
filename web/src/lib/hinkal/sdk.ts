@@ -14,7 +14,7 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { ethers } from "ethers";
-import type { FeeQuote, HinkalAdapter, SendStatus, TokenBalance } from "./types";
+import type { FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, TokenBalance } from "./types";
 
 const nodeRequire = createRequire(import.meta.url);
 const NATIVE = "0x0000000000000000000000000000000000000000";
@@ -114,5 +114,12 @@ export class SdkHinkalAdapter implements HinkalAdapter {
     return (balances.get(chainId) ?? [])
       .filter((b: any) => BigInt(b.balance ?? 0) > 0n)
       .map((b: any) => ({ chainId, token: b.erc20Address as string, balance: String(b.balance) }));
+  }
+
+  async getTransactionReceipt(txHash: string): Promise<ReceiptStatus> {
+    const receipt = await this.provider.getTransactionReceipt(txHash);
+    if (!receipt) return { found: false, success: false, confirmations: 0 };
+    const head = await this.provider.getBlockNumber();
+    return { found: true, success: receipt.status === 1, confirmations: Math.max(1, head - receipt.blockNumber + 1) };
   }
 }

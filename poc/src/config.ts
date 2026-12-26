@@ -25,16 +25,29 @@ export const HINKAL_BNB = {
   receiveVaultFactory: "0xB2445b1f2fB462F4cF4EAdb90584ce19DBB0acfd",
 } as const;
 
+function parseMaxUsd(raw: string | undefined): number {
+  const v = (raw ?? "5").trim();
+  const n = Number(v);
+  // fail closed: an unparseable or non-positive cap must never silently disable the guard
+  if (v === "" || !Number.isFinite(n) || n <= 0) throw new Error(`Invalid POC_MAX_USD=${JSON.stringify(raw)} (must be a finite positive number)`);
+  return n;
+}
+
 export const DEFAULTS = {
   cacheFile: process.env.HINKAL_CACHE_FILE || ".hinkal-cache.json",
-  /** Max budget per POC run, in USD. Anything above this is refused by the guard. */
-  maxUsd: Number(process.env.POC_MAX_USD || "5"),
+  /** Max total budget per POC run, in USD. Anything above this is refused by the guard. */
+  maxUsd: parseMaxUsd(process.env.POC_MAX_USD),
 };
 
-/** Tiny guard so a live POC can never move more than POC_MAX_USD. */
-export function assertBudget(usdAmount: number): void {
-  if (!Number.isFinite(usdAmount) || usdAmount <= 0) throw new Error(`Bad POC amount: ${usdAmount}`);
-  if (usdAmount > DEFAULTS.maxUsd) {
-    throw new Error(`Refusing ${usdAmount} USD: above POC_MAX_USD=${DEFAULTS.maxUsd}`);
+/**
+ * Guard so a live POC can never move more than POC_MAX_USD.
+ * Pass the SUM of every leg (all token legs + a gas/fee haircut), not a single leg.
+ */
+export function assertBudget(totalUsd: number, feeHaircutUsd = 0.5): void {
+  if (!Number.isFinite(totalUsd) || totalUsd <= 0) throw new Error(`Bad POC amount: ${totalUsd}`);
+  if (!Number.isFinite(feeHaircutUsd) || feeHaircutUsd < 0) throw new Error(`Bad fee haircut: ${feeHaircutUsd}`);
+  const total = totalUsd + feeHaircutUsd;
+  if (total > DEFAULTS.maxUsd) {
+    throw new Error(`Refusing ${total} USD (legs ${totalUsd} + fee haircut ${feeHaircutUsd}): above POC_MAX_USD=${DEFAULTS.maxUsd}`);
   }
 }

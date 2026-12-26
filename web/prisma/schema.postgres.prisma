@@ -1,0 +1,120 @@
+// Pongo — Prisma schema (Stage 4 audit fixes)
+// PostgreSQL production schema (prisma db push --schema prisma/schema.postgres.prisma)
+// Use the external durable PostgreSQL DATABASE_URL; file: SQLite is local-only.
+// All token amounts are stored as decimal strings (wei) so bigint stays safe.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Program {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  ownerWallet      String
+  scopeJson        String
+  rewardTiersJson  String
+  allocatedBudget  String
+  tokenAddress     String
+  chainId          Int      @default(56)
+  status           String   @default("PENDING_FUNDING") // PENDING_FUNDING | ACTIVE | PAUSED | CLOSED
+  fundingTxHash    String?
+  activatedAt      DateTime?
+  createdAt        DateTime @default(now())
+  reports          Report[]
+}
+
+model Report {
+  id               String   @id @default(cuid())
+  programId        String
+  program          Program  @relation(fields: [programId], references: [id])
+  reporterAddress  String
+  title            String
+  severity         String
+  pocSummary       String
+  payoutMode       String
+  recipientAddress String?
+  recipientInfoRaw String?
+  status           String   @default("SUBMITTED")
+  releaseAt        DateTime?
+  payoutId         String?
+  createdAt        DateTime @default(now())
+  allocations      RewardAllocation[]
+}
+
+model RewardAllocation {
+  id               String   @id @default(cuid())
+  reportId         String
+  report           Report   @relation(fields: [reportId], references: [id])
+  role             String
+  recipientAddress String?
+  recipientInfoRaw String?
+  amount           String
+  createdAt        DateTime @default(now())
+  payoutItem       PayoutItem?
+}
+
+model Payout {
+  id                String   @id @default(cuid())
+  programId         String
+  reportIdsJson     String
+  totalAmount       String
+  tokenAddress      String
+  chainId           Int      @default(56)
+  mode              String
+  txCompletionTime  DateTime?
+  depositTxHash     String?
+  scheduleId        String?
+  txHash            String?
+  status            String   @default("CREATED")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  items             PayoutItem[]
+}
+
+model PayoutItem {
+  id               String   @id @default(cuid())
+  payoutId         String
+  payout           Payout   @relation(fields: [payoutId], references: [id])
+  allocationId     String   @unique
+  allocation       RewardAllocation @relation(fields: [allocationId], references: [id])
+  recipientAddress String?
+  recipientInfoRaw String?
+  amount           String
+  status           String   @default("CREATED")
+  txHash           String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model ApprovalLog {
+  id           String   @id @default(cuid())
+  entityId     String
+  actorRole    String
+  actorAddress String?
+  action       String
+  timestamp    DateTime @default(now())
+  prevHash     String?
+  hash         String   @unique
+}
+
+model AuthNonce {
+  nonce     String    @id
+  address   String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  address   String
+  role      String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
