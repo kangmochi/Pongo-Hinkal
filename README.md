@@ -10,7 +10,7 @@ Confidential Web3 bug bounty & security payout platform on BNB Smart Chain, powe
 
 [![Live App](https://img.shields.io/badge/Live%20App-Vercel-C5FF4A?style=for-the-badge&logo=vercel&logoColor=black)](https://pongo-hinkal.vercel.app)
 [![BscScan](https://img.shields.io/badge/BNB%20Mainnet-Hinkal%20Core-F0B90B?style=for-the-badge&logo=binance&logoColor=black)](https://bscscan.com/address/0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4)
-[![Docs](https://img.shields.io/badge/Docs-Blueprint-181717?style=for-the-badge&logo=github&logoColor=white)](docs/pongo_blueprint.md)
+[![Docs](https://img.shields.io/badge/Docs-Architecture-181717?style=for-the-badge&logo=github&logoColor=white)](docs/STAGE2-BACKEND.md)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
 ![BNB Chain](https://img.shields.io/badge/BNB%20Smart%20Chain-Mainnet%2056-F0B90B?logo=binance&logoColor=black)
@@ -151,7 +151,6 @@ docs/               Blueprint, Hinkal research, stage reports, evidence logs, sc
 
 ## Documentation
 
-- [Blueprint & goals](docs/pongo_blueprint.md)
 - [Hinkal SDK research (BSC Mainnet 56)](docs/RESEARCH-HINKAL.md)
 - [Stage 1 — Hinkal POC](docs/STAGE1-POC.md)
 - [Stage 2 — Backend & API reference](docs/STAGE2-BACKEND.md)
