@@ -277,9 +277,9 @@ describe("auth message", () => {
 
 describe("funding evidence (round 3)", () => {
   const owner = "0x1111111111111111111111111111111111111111";
-  const token = "0x55d398326f99059fF775485246999027B3197955";
+  const tokenAddr = "0x55d398326f99059fF775485246999027B3197955";
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
-  const req = { ownerWallet: owner, treasuryAddress: owner, tokenAddress: token, minAmount: (100n * U).toString(), chainId: 56, requiredConfirmations: 2 };
+  const req = { ownerWallet: owner, treasuryAddress: owner, tokenAddress: tokenAddr, minAmount: (100n * U).toString(), chainId: 56, requiredConfirmations: 2 };
   const ev = {
     found: true,
     success: true,
@@ -287,7 +287,7 @@ describe("funding evidence (round 3)", () => {
     chainId: 56,
     from: owner,
     to: hinkal,
-    transfers: [{ token, from: owner, to: hinkal, amount: (100n * U).toString() }],
+    transfers: [{ token: tokenAddr, from: owner, to: hinkal, amount: (100n * U).toString() }],
   };
   it("accepts a full-budget shield in the right token from the treasury/owner wallet", () => {
     expect(evaluateFundingEvidence(ev, req).ok).toBe(true);
@@ -310,13 +310,13 @@ describe("funding evidence (round 3)", () => {
 });
 
 describe("settlement receipt verification (round 3)", () => {
-  const token = "0x55d398326f99059fF775485246999027B3197955";
+  const tokenAddr = "0x55d398326f99059fF775485246999027B3197955";
   const treasury = "0x1111111111111111111111111111111111111111";
   const recipient = "0x2222222222222222222222222222222222222222";
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
-  const ctx = { tokenAddress: token, treasuryAddress: treasury, requiredConfirmations: 2 };
+  const ctx = { tokenAddress: tokenAddr, treasuryAddress: treasury, requiredConfirmations: 2 };
   const item = { recipientAddress: recipient, amount: "500", recipientInfoRaw: null };
-  const receipt = { found: true, success: true, confirmations: 3, from: treasury, to: hinkal, transfers: [{ token, from: treasury, to: recipient, amount: "500" }] };
+  const receipt = { found: true, success: true, confirmations: 3, from: treasury, to: hinkal, transfers: [{ token: tokenAddr, from: treasury, to: recipient, amount: "500" }] };
   it("accepts a matching transfer to the intended recipient with enough confirmations", () => {
     expect(evaluateSettlementReceipt(item, receipt, ctx).ok).toBe(true);
   });
@@ -331,8 +331,8 @@ describe("settlement receipt verification (round 3)", () => {
   });
   it("shielded leg requires a matching transfer into a Hinkal contract", () => {
     const shielded = { recipientAddress: null, amount: "777", recipientInfoRaw: INFO };
-    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token, from: treasury, to: hinkal, amount: "777" }] }, ctx).ok).toBe(true);
-    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token, from: treasury, to: recipient, amount: "777" }] }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: tokenAddr, from: treasury, to: hinkal, amount: "777" }] }, ctx).ok).toBe(true);
+    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: tokenAddr, from: treasury, to: recipient, amount: "777" }] }, ctx).ok).toBe(false);
   });
 });
 
