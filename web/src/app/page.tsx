@@ -22,9 +22,9 @@ export default async function Home() {
         {/* Blackalgo-style tightly stacked CAD corner-bracketed headline + subtitle + CTA */}
         <div className="relative z-10 mx-auto -mt-2 flex max-w-[780px] flex-col items-center text-center">
           {/* Line 1 H1 bracket box */}
-          <div className="bracket-box px-4 sm:px-6 pt-1 pb-0.5">
+          <div className="bracket-box px-4 sm:px-6 pt-1 pb-1">
             <CornerBrackets />
-            <h1 className="text-[38px] sm:text-[62px] font-medium leading-[1.08] tracking-[-0.025em] text-hero-grad">
+            <h1 className="text-[38px] sm:text-[62px] font-medium leading-[1.2] pb-1 tracking-[-0.025em] text-hero-grad">
               Break Things. Get Paid.
             </h1>
           </div>
@@ -32,7 +32,7 @@ export default async function Home() {
           {/* Line 2 H1 tighter bracket box */}
           <div className="bracket-box -mt-[1px] px-4 sm:px-6 pt-0.5 pb-1.5">
             <CornerBrackets />
-            <p className="text-[38px] sm:text-[62px] font-medium leading-[1.08] tracking-[-0.025em] text-hero-grad">
+            <p className="text-[38px] sm:text-[62px] font-medium leading-[1.2] pb-1 tracking-[-0.025em] text-hero-grad">
               Leak Nothing.
             </p>
           </div>
