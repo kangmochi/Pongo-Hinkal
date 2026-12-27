@@ -143,13 +143,13 @@ Live BNB Mainnet POC instructions (guarded by `CONFIRM_LIVE=pongo`, `POC_MAX_USD
 ```text
 poc/                Hinkal BNB Mainnet POC scripts (readonly, dryrun, guarded live)
 web/                Next.js 16 app, Prisma schema, domain logic, Hinkal adapter, tests, UI
-  prisma/           SQLite schema, showcase seed, and demo data scripts
-  src/app/          Pages (/, /programs/[id], /dashboard, /audit) + 12 API routes
-  src/lib/          Pure domain modules (triage, embargo, payout, validation) + Hinkal adapter
-  test/             15 Vitest domain unit tests
-  scripts/          30-assertion E2E API runner & Chrome CDP UI smoke script
+  prisma/           SQLite schema, PostgreSQL schema, showcase seed, and demo data scripts
+  src/app/          Pages (/, /programs/[id], /dashboard, /audit) + 18 API routes
+  src/lib/          Domain modules (auth, dto, triage, embargo, payout, ratelimit) + Hinkal adapter
+  test/             22 Vitest domain unit tests
+  scripts/          60-assertion E2E API runner & 17-check Chrome CDP UI smoke script
 assets/brand/       Official Pongo GitHub banner and mascot logo
-docs/               Blueprint, Hinkal research, stage reports, evidence logs, screenshots
+docs/               Hinkal research, stage reports, audit remediation, evidence logs, screenshots
 .github/workflows/  GitHub Actions CI (Prisma + Vitest + Next.js build + POC typecheck)
 ```
 
@@ -159,6 +159,7 @@ docs/               Blueprint, Hinkal research, stage reports, evidence logs, sc
 - [Stage 1 — Hinkal POC](docs/STAGE1-POC.md)
 - [Stage 2 — Backend & API reference](docs/STAGE2-BACKEND.md)
 - [Stage 3 — UI/UX & smoke checks](docs/STAGE3-UI.md)
+- [Stage 4 — Audit remediation report](docs/STAGE4-AUDIT-FIXES.md)
 - [Design brief](docs/DESIGN-BRIEF.md)
 - [AI attribution](docs/AI_ATTRIBUTION.md)
 - [Security policy](SECURITY.md)
