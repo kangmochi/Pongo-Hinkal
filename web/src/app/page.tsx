@@ -4,7 +4,7 @@ import { fmtUnits, shortAddr } from "@/components/ui";
 import { PrivacyModel } from "@/components/PrivacyModel";
 import { CreateProgramCta } from "@/components/CreateProgramCta";
 import { CornerBrackets, Crosshair, MonoBadge, SectionRail } from "@/components/HudPrimitives";
-import { HeroCircuitDiagram, BtcLogo, BnbLogo } from "@/components/HeroCircuitDiagram";
+import { HeroCircuitDiagram, BnbLogo } from "@/components/HeroCircuitDiagram";
 import { PrivacyEngineStage } from "@/components/PrivacyEngineStage";
 
 export const dynamic = "force-dynamic";
@@ -69,27 +69,21 @@ export default async function Home() {
           </div>
         </div>
 
-        {/* Editorial Intro Strip with inline BTC + BNB + Hinkal asset chips */}
+        {/* Editorial Intro Strip with inline BNB + Hinkal focus */}
         <div className="relative mx-auto mt-14 max-w-[820px] border-t border-[#ebeafa]/[0.08] pt-10 text-center">
           <Crosshair className="absolute -left-[5px] -top-[5px]" />
           <Crosshair className="absolute -right-[5px] -top-[5px]" />
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#ededf8]/45 mb-4">[ WHAT IS PONGO? ]</p>
-          <p className="text-[20px] sm:text-[26px] font-light leading-[1.45] text-[#ededf8]/60">
+          <p className="text-[20px] sm:text-[26px] font-light leading-[1.5] text-[#ededf8]/60">
             Institutional{" "}
-            <span className="inline-flex items-center gap-1.5 align-middle font-normal text-ai-grad">
-              Hinkal-powered
+            <span className="font-normal text-ai-grad">Hinkal-powered</span>{" "}
+            bug bounty infrastructure built on{" "}
+            <span className="inline-flex items-center gap-1.5 align-[-3px] border border-[#f3ba2f]/30 bg-[#f3ba2f]/[0.08] px-2.5 py-0.5 text-[18px] font-normal leading-none text-bnb-grad">
+              <BnbLogo className="h-4 w-4" />
+              BNB Chain
             </span>{" "}
-            bug bounty infrastructure bridging{" "}
-            <span className="inline-flex items-center gap-1.5 align-middle border border-[#ff954d]/25 bg-[#ff954d]/[0.06] px-2 py-0.5 text-[18px] font-normal text-btc-grad">
-              <BtcLogo className="h-5 w-5" />
-              BTC
-            </span>{" "}
-            &amp;{" "}
-            <span className="inline-flex items-center gap-1.5 align-middle border border-[#f3ba2f]/30 bg-[#f3ba2f]/[0.08] px-2 py-0.5 text-[18px] font-normal text-bnb-grad">
-              <BnbLogo className="h-5 w-5" />
-              BNB
-            </span>{" "}
-            ecosystems with <span className="font-normal text-[#ededf8]">selective auditability</span>.
+            for confidential payouts with{" "}
+            <span className="font-normal text-[#ededf8]">selective auditability</span>.
           </p>
         </div>
       </section>

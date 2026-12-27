@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { CornerBrackets, Crosshair, MonoBadge } from "./HudPrimitives";
 
 const PILLARS = [
@@ -5,36 +6,25 @@ const PILLARS = [
     code: "01",
     title: "Triage & Embargo",
     body: "Security lead validates PoCs, locks final severity, sets Finder/Triager splits, and holds releaseAt in an app-layer embargo queue until the patch ships.",
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 text-[#9eb7f8]" fill="none">
-        <path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3Z" stroke="currentColor" strokeWidth="1.4" />
-        <path d="M12 8v4l2.5 1.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
-    ),
+    image: "/icons/pillar-triage.jpg",
+    alt: "Triage and Embargo 3D obsidian shield timer",
+    accent: "from-[#9eb7f8]/25",
   },
   {
     code: "02",
     title: "Private Send Batch",
     body: "Finance triggers Mode A (depositAndWithdraw) to pay multiple researchers to fresh public BNB addresses with zero treasury link and live scheduleId polling.",
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 text-[#ffd86b]" fill="none">
-        <rect x="3" y="5" width="7" height="5" stroke="currentColor" strokeWidth="1.4" />
-        <rect x="14" y="5" width="7" height="5" stroke="currentColor" strokeWidth="1.4" />
-        <rect x="14" y="14" width="7" height="5" stroke="currentColor" strokeWidth="1.4" />
-        <path d="M10 7.5h4M6.5 10v6.5H14" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
-    ),
+    image: "/icons/pillar-batch.jpg",
+    alt: "Private Send Batch 3D obsidian optical splitter",
+    accent: "from-[#f3ba2f]/25",
   },
   {
     code: "03",
     title: "Shielded & Auditable",
     body: "Researchers choosing Mode B receive directly into their Hinkal shielded balance (transfer / depositForOther). Auditors verify read-only via viewing keys.",
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 text-[#00ffd5]" fill="none">
-        <circle cx="9" cy="12" r="4" stroke="currentColor" strokeWidth="1.4" />
-        <path d="M13 12h8M18 12v3M21 12v2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
-    ),
+    image: "/icons/pillar-shielded.jpg",
+    alt: "Shielded and Auditable 3D obsidian viewing key shield",
+    accent: "from-[#00ffd5]/25",
   },
 ];
 
@@ -63,7 +53,6 @@ export function PrivacyEngineStage() {
             </linearGradient>
           </defs>
           <rect width="1100" height="420" fill="url(#archHalo)" />
-          {/* Concentric mesh arches */}
           {[0, 14, 28, 42, 56].map((offset, idx) => (
             <path
               key={offset}
@@ -74,9 +63,7 @@ export function PrivacyEngineStage() {
               opacity={0.75 - idx * 0.11}
             />
           ))}
-          {/* Horizontal crosshair rail */}
           <line x1="90" y1="112" x2="1010" y2="112" stroke="rgba(235,234,250,0.08)" strokeWidth="1" />
-          {/* Diagonal tick marks */}
           <path d="M275 132 L292 148 M275 164 L292 148" stroke="rgba(237,237,250,0.45)" strokeWidth="1.2" />
           <path d="M825 132 L808 148 M825 164 L808 148" stroke="rgba(237,237,250,0.45)" strokeWidth="1.2" />
         </svg>
@@ -105,7 +92,6 @@ export function PrivacyEngineStage() {
             <span className="font-normal text-[#ededf8]">Hinkal Protocol on BNB Mainnet</span> — severing the on-chain link without sacrificing auditability.
           </p>
 
-          {/* 3 inline capability pills */}
           <div className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 font-mono text-[11px] text-[#ededf8]/75">
             <span className="inline-flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-[#9eb7f8]" />
@@ -123,19 +109,26 @@ export function PrivacyEngineStage() {
         </div>
       </div>
 
-      {/* 3-Column Feature Grid with + crosshairs */}
+      {/* 3-Column Feature Grid with 3D Obsidian Glass Illustrations & + crosshairs */}
       <div className="border-t border-[#ebeafa]/[0.08]">
         <div className="relative mx-auto grid max-w-[1200px] grid-cols-1 md:grid-cols-3 border-x border-[#ebeafa]/[0.08]">
           {PILLARS.map((p, idx) => (
             <div
               key={p.code}
-              className={`relative p-6 sm:p-8 ${idx < 2 ? "border-b md:border-b-0 md:border-r border-[#ebeafa]/[0.08]" : ""}`}
+              className={`relative p-6 sm:p-8 group ${idx < 2 ? "border-b md:border-b-0 md:border-r border-[#ebeafa]/[0.08]" : ""}`}
             >
               <Crosshair className="absolute -left-[5px] -top-[5px]" />
               <Crosshair className="absolute -right-[5px] -top-[5px]" />
-              <div className="mb-4 flex items-center justify-between">
-                <div className="flex h-10 w-10 items-center justify-center border border-[#ebeafa]/12 bg-[#ebeafa]/[0.03]">
-                  {p.icon}
+              <div className="mb-5 flex items-start justify-between">
+                <div className={`bracket-box relative h-[84px] w-[84px] overflow-hidden border border-[#ebeafa]/12 bg-gradient-to-b ${p.accent} to-[#01010d]`}>
+                  <CornerBrackets />
+                  <Image
+                    src={p.image}
+                    alt={p.alt}
+                    width={84}
+                    height={84}
+                    className="h-full w-full object-cover mix-blend-lighten transition-transform duration-300 group-hover:scale-105"
+                  />
                 </div>
                 <span className="font-mono text-[10px] tracking-[0.14em] text-[#ededf8]/40">[ {p.code} ]</span>
               </div>
