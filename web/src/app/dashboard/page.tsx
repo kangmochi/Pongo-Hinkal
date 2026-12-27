@@ -503,6 +503,15 @@ export default function DashboardPage() {
                       <p className="font-mono text-[11px] text-[#ededf8]/62 mt-1.5">
                         {p.mode.replaceAll("_", " ")} · <span className="text-[#ffd86b]">{fmtUnits(p.totalAmount, 18, 2)} USDT</span>
                       </p>
+                      {staff && ["PENDING", "RECONCILING", "PARTIAL"].includes(p.status) && (
+                        <button
+                          className="hbtn hbtn-sm mt-2 w-full"
+                          disabled={busy}
+                          onClick={() => poll(p.id)}
+                        >
+                          ⟳ POLL STATUS
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>

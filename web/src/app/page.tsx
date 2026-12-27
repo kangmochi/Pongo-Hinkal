@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const programs = await listPrograms({ status: "ACTIVE" });
+  const totalPoolWei = programs.reduce((acc, p) => acc + BigInt(p.allocatedBudget), 0n);
 
   return (
     <div>
@@ -98,11 +99,17 @@ export default async function Home() {
         <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
           <div>
             <MonoBadge>ACTIVE VAULTS · BSC 56</MonoBadge>
-            <h2 className="mt-4 text-3xl sm:text-[44px] font-medium leading-[1.08] tracking-[-0.02em] text-hero-grad">
+            <h2 className="mt-4 text-3xl sm:text-[44px] font-medium leading-[1.12] tracking-[-0.02em] text-hero-grad">
               Featured bounty programs
             </h2>
           </div>
-          <CreateProgramCta />
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="border border-[#ebeafa]/12 bg-[#060618] px-3.5 py-2 font-mono text-[11px]">
+              <span className="text-[#ededf8]/50 uppercase tracking-[0.1em]">TOTAL POOL </span>
+              <span className="text-[#ffd86b] font-medium">{fmtUnits(totalPoolWei.toString(), 18, 0)} USDT</span>
+            </div>
+            <CreateProgramCta />
+          </div>
         </div>
 
         {programs.length === 0 ? (

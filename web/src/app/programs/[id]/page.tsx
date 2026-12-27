@@ -84,9 +84,16 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
                 /{program.slug} · owner {shortAddr(program.ownerWallet)} · chain {program.chainId}
               </p>
             </div>
-            <div className="font-mono text-[11px] text-[#ededf8]/55 text-left sm:text-right">
-              <p className="text-[#ededf8]/80">{program.reportCount} report{program.reportCount === 1 ? "" : "s"}</p>
-              <p className="mt-0.5">created {timeAgo(program.createdAt as unknown as string)}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="font-mono text-[11px] text-[#ededf8]/55 text-left sm:text-right">
+                <p className="text-[#ededf8]/80">{program.reportCount} report{program.reportCount === 1 ? "" : "s"}</p>
+                <p className="mt-0.5">created {timeAgo(program.createdAt as unknown as string)}</p>
+              </div>
+              {program.status === "ACTIVE" && (
+                <a href="#submit-report" className="hbtn hbtn-teal hbtn-sm">
+                  SUBMIT REPORT ↓
+                </a>
+              )}
             </div>
           </div>
 
@@ -170,7 +177,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
           </div>
         </section>
 
-        <section className="grid lg:grid-cols-[1fr_1fr] gap-6 px-5 sm:px-8 py-8">
+        <section id="submit-report" className="grid lg:grid-cols-[1fr_1fr] gap-6 px-5 sm:px-8 py-8 scroll-mt-24">
           <SubmitReportForm programId={program.id} tiers={tiers} />
 
           <div className="bracket-box hud-card p-5 overflow-hidden">

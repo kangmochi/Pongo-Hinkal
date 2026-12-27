@@ -66,15 +66,15 @@
   }
 
   .hud-header-scrolled {
-    background: linear-gradient(0deg, rgba(235, 234, 251, 0.03), rgba(235, 234, 251, 0.03)), rgba(4, 4, 18, 0.86);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border: 1px solid rgba(235, 234, 250, 0.14);
+    background: linear-gradient(0deg, rgba(235, 234, 251, 0.04), rgba(235, 234, 251, 0.04)), rgba(4, 4, 18, 0.94);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(235, 234, 250, 0.18);
     box-shadow:
-      0 0 10px rgba(158, 162, 253, 0.07) inset,
+      0 0 10px rgba(158, 162, 253, 0.08) inset,
       0 12px 32px rgba(158, 162, 253, 0.06) inset,
-      0 1px 1px rgba(157, 162, 252, 0.24) inset,
-      0 14px 40px rgba(0, 0, 10, 0.65);
+      0 1px 1px rgba(157, 162, 252, 0.28) inset,
+      0 16px 44px rgba(0, 0, 10, 0.78);
   }
 
   .hud-card {
