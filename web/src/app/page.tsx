@@ -16,37 +16,60 @@ export default async function Home() {
     <div>
       {/* 01 / 05 HERO */}
       <SectionRail index="01" total="05" label="HERO" />
-      <section className="relative mx-auto max-w-[1200px] border-x border-[#ebeafa]/[0.08] px-4 sm:px-8 pt-6 pb-16">
+      <section className="relative mx-auto max-w-[1200px] border-x border-[#ebeafa]/[0.08] px-4 sm:px-8 pt-4 pb-16">
         <HeroCircuitDiagram />
 
-        {/* Centered Corner-Bracketed Hero Copy (Blackalgo style) */}
-        <div className="mx-auto mt-6 max-w-[760px] text-center">
-          <div className="bracket-box inline-block px-5 sm:px-8 py-4">
+        {/* Blackalgo-style tightly stacked CAD corner-bracketed headline + subtitle + CTA */}
+        <div className="relative z-10 mx-auto -mt-2 flex max-w-[780px] flex-col items-center text-center">
+          {/* Line 1 H1 bracket box */}
+          <div className="bracket-box px-4 sm:px-6 pt-1 pb-0.5">
             <CornerBrackets />
-            <h1 className="text-[42px] sm:text-[64px] font-medium leading-[1.06] tracking-[-0.025em] text-hero-grad">
+            <h1 className="text-[38px] sm:text-[62px] font-medium leading-[1.08] tracking-[-0.025em] text-hero-grad">
               Break Things. Get Paid.
-              <br />
-              <span className="text-ai-grad">Leak Nothing.</span>
             </h1>
           </div>
 
-          <p className="mx-auto mt-6 max-w-[580px] text-[15px] sm:text-[16px] font-light leading-[1.65] text-[#ededf8]/62">
-            <span className="font-normal text-[#ededf8]">Pongo is a confidential bug bounty platform</span> on BNB Smart Chain.
-            Bounty pools sit in a Hinkal private balance — payouts to white-hats leave{" "}
-            <span className="font-normal text-[#ededf8]">zero on-chain trail</span> linking the protocol treasury to the researcher&apos;s wallet.
-          </p>
+          {/* Line 2 H1 tighter bracket box */}
+          <div className="bracket-box -mt-[1px] px-4 sm:px-6 pt-0.5 pb-1.5">
+            <CornerBrackets />
+            <p className="text-[38px] sm:text-[62px] font-medium leading-[1.08] tracking-[-0.025em] text-hero-grad">
+              Leak Nothing.
+            </p>
+          </div>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+          {/* Subtitle bracket box */}
+          <div className="bracket-box mt-4 max-w-[600px] px-5 py-3">
+            <CornerBrackets />
+            <p className="text-[14px] sm:text-[15.5px] font-light leading-[1.6] text-[#ededf8]/62">
+              <span className="font-normal text-[#ededf8]">Pongo is the future of confidential bug bounties</span> — Hinkal private payouts on BNB Smart Chain with zero on-chain trail and full audit control.
+            </p>
+          </div>
+
+          {/* Bracketed CTA row */}
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <Link href="#programs" className="hbtn hbtn-primary">
-              EXPLORE PROGRAMS ↓
+              Explore Programs ↓
             </Link>
             <Link href="/dashboard" className="hbtn">
-              OPEN CONSOLE →
+              Open Console →
             </Link>
+          </div>
+
+          {/* Subtle press/ecosystem bar like [ / AS SEEN IN / ] */}
+          <div className="mt-10 flex flex-col items-center gap-3">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#ededf8]/40">
+              [ / POWERED BY / ]
+            </span>
+            <div className="flex flex-wrap items-center justify-center gap-x-7 gap-y-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[#ededf8]/42">
+              <span>HINKAL PROTOCOL</span>
+              <span>BNB SMART CHAIN · 56</span>
+              <span>ZK SHIELDED POOL</span>
+              <span>EIP-191 RBAC</span>
+            </div>
           </div>
         </div>
 
-        {/* Editorial Intro Strip with inline BTC + BNB + Hinkal asset chips (inspired by Blackalgo [02/09]) */}
+        {/* Editorial Intro Strip with inline BTC + BNB + Hinkal asset chips */}
         <div className="relative mx-auto mt-14 max-w-[820px] border-t border-[#ebeafa]/[0.08] pt-10 text-center">
           <Crosshair className="absolute -left-[5px] -top-[5px]" />
           <Crosshair className="absolute -right-[5px] -top-[5px]" />
