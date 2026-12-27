@@ -485,10 +485,11 @@ export async function createPayout(
 
   let payoutId: string | null = null;
   let attempt = 0;
+  let reopenedGlobal = false;
   while (!payoutId) {
     attempt += 1;
     try {
-      payoutId = await prisma.$transaction(
+      const txResult = await prisma.$transaction(
         async (tx) => {
           await lockProgram(tx, input.programId);
           const program = await tx.program.findUnique({ where: { id: input.programId } });
@@ -501,26 +502,31 @@ export async function createPayout(
             throw notFound("REPORT_NOT_FOUND", `reports not found: ${missing.join(", ")}`);
           }
           const allocIds = reports.flatMap((r) => r.allocations.map((a) => a.id));
-          // Fail-closed synchronous retry guard, INSIDE the program lock after program/report validation:
-          // every FAILED item must STILL show a final reverted receipt for its bound tx right now.
-          // Late success -> reopen to UNKNOWN; NOT_FOUND/mismatch/success -> block the retry.
+          // GLOBAL fail-closed retry guard: recheck every FAILED item of the WHOLE program under the lock before
+          // committedAmount is computed. Late success -> reopen (committed, durable) and block this retry.
           const adapterForRecheck = getAdapter();
           const failedItems = await tx.payoutItem.findMany({
-            where: { allocationId: { in: allocIds }, status: "FAILED" },
-            include: { allocation: { select: { reportId: true } } },
+            where: { payout: { programId: program.id }, status: "FAILED" },
+            select: { id: true, txHash: true, recipientAddress: true, recipientInfoRaw: true, amount: true, allocationId: true, payoutId: true },
           });
+          let anyReopened = false;
           for (const fi of failedItems) {
-            if (!fi.txHash) throw conflict("RETRY_UNVERIFIED", "a FAILED item has no bound tx hash; retry is blocked");
+            if (!fi.txHash) throw conflict("RETRY_UNVERIFIED", "a FAILED item in this program has no bound tx hash; retry is blocked");
             const rcpt = await adapterForRecheck.getTransactionReceipt(fi.txHash);
             const ev = evaluateSettlementReceipt(fi, rcpt, { tokenAddress: program.tokenAddress, treasuryAddress: adapterForRecheck.getTreasuryAddress(), requiredConfirmations: confirmationsRequired(), chainId: program.chainId });
             if (rcpt.found && rcpt.success && ev.ok) {
+              anyReopened = true;
               await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
-              await tx.payout.updateMany({ where: { id: fi.payoutId, status: { in: ["FAILED", "PARTIAL", "COMPLETED"] } }, data: { status: "RECONCILING" } });
+              await tx.payout.updateMany({ where: { id: fi.payoutId }, data: { status: "RECONCILING" } });
               continue;
             }
             if (!(rcpt.found && !rcpt.success && ev.verdict === "REVERTED")) {
               throw conflict("RETRY_UNVERIFIED", `FAILED item ${fi.id} is no longer provably non-settled (verdict ${ev.verdict}); retry blocked`);
             }
+          }
+          if (anyReopened) {
+            // Commit the reopening durably and refuse this retry (budget must be revalidated with the reopened leg committed).
+            return { reopened: true as const, id: null as string | null };
           }
           const items = await tx.payoutItem.findMany({ where: { allocationId: { in: allocIds } }, select: { allocationId: true, status: true, activeKey: true } });
           const reportsForPlan: ReportForPayout[] = reports.map((r) => ({
@@ -565,10 +571,15 @@ export async function createPayout(
             if (res.count !== 1) throw conflict("BAD_STATUS", `report ${r.id} is no longer READY`);
           }
           await appendApproval(tx, { entityId: created.id, actorRole: session.role, actorAddress: session.address, action: `PAYOUT_CREATED ${plan.mode}` });
-          return created.id;
+          return { reopened: false as const, id: created.id as string | null };
         },
         isPostgres() ? { isolationLevel: "Serializable", timeout: 15000 } : { timeout: 15000 },
       );
+      if (txResult.reopened) {
+        reopenedGlobal = true;
+        throw conflict("RETRY_BLOCKED_REOPENED", "a previously FAILED leg in this program has settled late; it was reopened and the retry is refused until the budget is revalidated");
+      }
+      payoutId = txResult.id;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw conflict("ALREADY_PAID", "an allocation in this payout already has an active or completed payout item");
       if (isRetryableTxError(e) && attempt < 3) {
@@ -779,6 +790,7 @@ export async function pollPayout(id: string, session: SessionInfo) {
   const need = confirmationsRequired();
   const settlementCtx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need, chainId: payout.chainId };
   let tracker: { status: string; items: unknown } | undefined;
+  let settlementConflict = false;
 
   if (payout.mode === "PRIVATE_SEND_BATCH" && payout.scheduleId) {
     let st;
@@ -797,6 +809,11 @@ export async function pollPayout(id: string, session: SessionInfo) {
         continue;
       }
       const txHash = leg.txHash ?? item.txHash;
+      // Hash immutability: a bound hash is NEVER overwritten. A conflicting relayer hash quarantines the item.
+      if (item.txHash && leg.txHash && leg.txHash.toLowerCase() !== item.txHash.toLowerCase()) {
+        await transitionItem(item.id, item.status, { status: "UNKNOWN" });
+        continue;
+      }
       let next: LegVerdict;
       if (leg.status === "failed" || leg.status === "deposit_failed") {
         // Relayer failure NEVER auto-releases activeKey. It may only ever move forward to COMPLETED when a
@@ -810,16 +827,19 @@ export async function pollPayout(id: string, session: SessionInfo) {
           next = { status: "UNKNOWN" };
         }
       } else if (leg.status === "completed" || leg.status === "sent_on_chain") {
-        next = txHash ? await classifyReceipt(adapter, item, txHash, settlementCtx) : { status: "SENT" };
+        const rc = txHash ? await classifyReceipt(adapter, item, txHash, settlementCtx) : { status: "SENT" as const };
+        // A reverted receipt never marks FAILED automatically (would leave FAILED + activeKey with no resolution path).
+        next = rc.status === "FAILED" ? { status: "UNKNOWN" } : rc;
       } else {
         next = { status: item.status === "SENT" ? "SENT" : "PENDING" };
       }
       const moved = await transitionItem(item.id, item.status, {
         status: next.status,
-        ...(txHash ? { txHash } : {}),
+        ...(txHash && !item.txHash ? { txHash } : {}),
         ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
       });
       if (!moved && next.status === "COMPLETED") {
+        settlementConflict = true;
         await prisma.payout.updateMany({ where: { id }, data: { status: "RECONCILING" } });
         await appendApproval(prisma, { entityId: id, actorRole: session.role, actorAddress: session.address, action: `SETTLEMENT_CONFLICT item=${item.id}` });
       }
@@ -857,7 +877,8 @@ export async function pollPayout(id: string, session: SessionInfo) {
   const final = await prisma.$transaction(async (tx) => {
     await lockPayout(tx, id);
     const items = await tx.payoutItem.findMany({ where: { payoutId: id }, include: { allocation: true } });
-    const status = payoutStatusFromItems(items);
+    const computed = payoutStatusFromItems(items);
+    const status = settlementConflict ? "RECONCILING" : computed;
     const p = await tx.payout.update({ where: { id }, data: { status }, include: { items: true } });
     const reportIds = Array.from(new Set(items.map((i) => i.allocation.reportId)));
     await finalizeReports(tx, reportIds);

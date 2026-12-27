@@ -121,3 +121,14 @@ Residual / owner side: Neon round-3 + round-4 SQL execution and PostgreSQL snaps
 - E2E now exercises the restored dual-control flow (propose -> same-role 403 -> other role confirm final revert -> FAILED -> retry), hashless quarantine, HASH_MISMATCH, reorg, auto late-success reconciliation (150 assertions).
 
 Still owner/environment side and UNVERIFIED: immutable relayer leg id does not exist in the SDK (mapping uses stored legIndex only, relayer failure never releases funds), shielded recipientInfo binding and Hinkal deposit event semantics need live mainnet evidence, Neon migration execution, preview access, Dependency graph setting, POC live run. Stage 5 remains NO-GO.
+
+## Round 7 (audit of PR #2 head 8c67e8b)
+
+- Retry guard is now GLOBAL and commit-safe: inside the program lock, every FAILED item of the WHOLE program is rechecked before committedAmount is computed; late success reopens the leg (UNKNOWN + RECONCILING) and the transaction COMMITS that reopening, then refuses the retry with 409 RETRY_BLOCKED_REOPENED (no rollback of the reopening). NOT_FOUND/mismatch/hashless still -> 409 RETRY_UNVERIFIED.
+- Bound hash is immutable: Mode A never overwrites an existing item.txHash; a conflicting relayer hash quarantines the item to UNKNOWN. Automatic completed/sent legs that show a reverted receipt become UNKNOWN (never FAILED-with-activeKey), so there is no locked FAILED state without a resolution path.
+- Settlement conflicts (P2002 / double claim) set a flag that forces the final payout status to RECONCILING so the end-of-poll recompute can no longer overwrite it.
+- Cached adapter re-checks PONGO_MODE/adapter kind before returning the cache (mock refused in production even when cached).
+- Evidence logs refreshed to 150 assertions with matching title/date (round 7); stage2 log updated from the same run.
+- E2E 150/150, vitest 33/33, build clean, UI 17/17, audit-gate OK.
+
+Still UNVERIFIED/owner: relayer immutable leg id (SDK has none), shielded recipientInfo binding and Hinkal deposit event semantics require live mainnet evidence, Neon snapshot migration runs (round 3 + 4), preview access, Dependency graph setting, POC live run. Round 5 SQL was edited in place before; migration upgrade path must be tested on a Neon snapshot. Stage 5 NO-GO.
