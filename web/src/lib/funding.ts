@@ -88,7 +88,7 @@ export function evaluateSettlementReceipt(
 ): { ok: boolean; verdict: SettlementVerdict; reason?: string; logIndex?: number } {
   if (!receipt.found) return { ok: false, verdict: "NOT_FOUND", reason: "receipt not found yet" };
   // Chain, sender and finality are checked BEFORE reverted/settled verdicts (a reverted receipt also needs finality).
-  if (receipt.chainId !== null && receipt.chainId !== ctx.chainId) return { ok: false, verdict: "MISMATCH", reason: "receipt chain does not match payout chain" };
+  if (receipt.chainId === null || receipt.chainId !== ctx.chainId) return { ok: false, verdict: "MISMATCH", reason: "receipt chain is missing or does not match payout chain" };
   if (ctx.treasuryAddress && (!receipt.from || receipt.from.toLowerCase() !== ctx.treasuryAddress.toLowerCase())) {
     return { ok: false, verdict: "MISMATCH", reason: "settlement transaction sender is not the configured treasury wallet" };
   }

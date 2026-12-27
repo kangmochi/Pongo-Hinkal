@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { isProductionMode } from "./env";
 
 /**
  * Production (Vercel/serverless) MUST use a durable external database (PostgreSQL).
@@ -12,7 +13,7 @@ function resolveDatabaseUrl(): string {
   if (isVercel && url.startsWith("file:")) {
     throw new Error("Vercel deployments require a durable external DATABASE_URL (PostgreSQL); file: SQLite is not supported");
   }
-  if (String(process.env.PONGO_MODE ?? "").trim() === "production" && url.startsWith("file:")) {
+  if (isProductionMode() && url.startsWith("file:")) {
     throw new Error("Production requires a durable external DATABASE_URL (PostgreSQL); file: SQLite is refused");
   }
   return url;

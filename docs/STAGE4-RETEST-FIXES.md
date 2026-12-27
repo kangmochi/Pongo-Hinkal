@@ -109,3 +109,15 @@ Residual (explicit): SDK live receipt/log compatibility for Mode A/B1/B2 is UNVE
 Local verification: tsc web+poc clean, vitest 33/33, build clean, E2E 146/146, UI smoke 17/17, audit-gate OK.
 
 Residual / owner side: Neon round-3 + round-4 SQL execution and PostgreSQL snapshot retest; live SDK Mode A/B1/B2 receipt/log/sender compatibility and real reorg; relayer provides no immutable leg id (mapping still uses stored legIndex, never array fallback); rate limit per-instance; CSP still allows unsafe-inline; Dependency review needs repo Dependency graph enabled; Stage 5 stays NO-GO pending explicit approval.
+
+## Round 6 (audit of PR #2 head ccc5bdc)
+
+- Relayer failure never auto-releases activeKey: a failed leg becomes UNKNOWN (bound tx hash stored once, never overwritten); the ONLY forward path is a verified matching receipt (late success -> COMPLETED single settlement). FAILED now requires dual-control on the bound hash with a final reverted receipt; confirm compares existing.txHash === item.txHash === input.txHash (PROPOSAL_HASH_MISMATCH otherwise).
+- evaluateSettlementReceipt rejects a null/mismatched receipt chain before any verdict (including reverted); reverted needs full finality.
+- Retry guard moved INSIDE the program lock after program/report validation: every FAILED item is rechecked on chain; late success reopens to UNKNOWN; NOT_FOUND/mismatch/success-mismatch -> 409 RETRY_UNVERIFIED blocks the retry. FAILED items inside RECONCILING payouts are rechecked on every poll.
+- P2002 settlement collision in automatic poll sets payout RECONCILING and appends a SETTLEMENT_CONFLICT approval log.
+- Migration 20261228_round4.sql backfills settlementChainId from Payout.chainId, dedupes ALL claims including legacy NULL rows, and aborts transactionally if any COMPLETED row lacks settlement identity; MIGRATION-NEON.md updated to run round 3 then round 4.
+- env: cached adapter revalidates PONGO_MODE/demo rules on every access; db.ts uses the central parser; approval trail verification order matches append (timestamp, id).
+- E2E now exercises the restored dual-control flow (propose -> same-role 403 -> other role confirm final revert -> FAILED -> retry), hashless quarantine, HASH_MISMATCH, reorg, auto late-success reconciliation (150 assertions).
+
+Still owner/environment side and UNVERIFIED: immutable relayer leg id does not exist in the SDK (mapping uses stored legIndex only, relayer failure never releases funds), shielded recipientInfo binding and Hinkal deposit event semantics need live mainnet evidence, Neon migration execution, preview access, Dependency graph setting, POC live run. Stage 5 remains NO-GO.

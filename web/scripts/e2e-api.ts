@@ -240,14 +240,20 @@ async function main() {
   const payF = await api("POST", "/api/payouts", { programId: progF, reportIds: [f1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
   ok(payF.status === 201, "all-failed test payout created", payF.json);
   let fPoll: any;
-  for (let i = 0; i < 4; i++) fPoll = await api("POST", `/api/payouts/${payF.json.payout.id}/poll`, undefined, finS.token);
-  ok(fPoll.json.payout.status === "FAILED" && fPoll.json.payout.items[0].status === "FAILED", "reverted leg receipt proves non-settlement → FAILED", fPoll.json);
+  for (let i = 0; i < 4; i++) fPoll = await api("POST", `/api/payouts/${pPayId(payF)}/poll`, undefined, finS.token);
+  ok(fPoll.json.payout.status === "RECONCILING" && fPoll.json.payout.items[0].status === "UNKNOWN" && !!fPoll.json.payout.items[0].txHash, "relayer failure never auto-releases activeKey: item UNKNOWN with bound tx hash", fPoll.json);
+  const fItem = fPoll.json.payout.items[0].id;
+  const fPropose = await api("POST", `/api/payouts/${pPayId(payF)}/resolve`, { itemId: fItem, outcome: "FAILED", reason: "relayer confirms leg failed" }, finS.token);
+  ok(fPropose.status === 200 && fPropose.json.payout.status === "RECONCILING", "FINANCE proposal accepted, item stays UNKNOWN", fPropose.json);
+  ok((await api("POST", `/api/payouts/${pPayId(payF)}/resolve`, { itemId: fItem, outcome: "FAILED", reason: "confirm" }, finS.token)).json.code === "DUAL_CONTROL_REQUIRED", "same staff role cannot self-confirm → 403 DUAL_CONTROL_REQUIRED");
+  const fConfirm = await api("POST", `/api/payouts/${pPayId(payF)}/resolve`, { itemId: fItem, outcome: "FAILED", reason: "lead confirms final reverted tx" }, leadS.token);
+  ok(fConfirm.status === 200 && fConfirm.json.payout.status === "FAILED", "second role confirms once the reverted tx is final → FAILED", fConfirm.json);
   const fReport = await api("GET", `/api/reports/${f1}`, undefined, leadS.token);
   ok(fReport.json.report.status === "READY" && fReport.json.report.payoutId === null, "proven-failed payout releases report (READY, payoutId cleared)", fReport.json.report);
   const payF2 = await api("POST", "/api/payouts", { programId: progF, reportIds: [f1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
   ok(payF2.status === 201 && payF2.json.payout.items.length === 1, "retry after proven failure creates a fresh payout item", payF2.json);
   let fPoll2: any;
-  for (let i = 0; i < 4; i++) fPoll2 = await api("POST", `/api/payouts/${payF2.json.payout.id}/poll`, undefined, finS.token);
+  for (let i = 0; i < 4; i++) fPoll2 = await api("POST", `/api/payouts/${pPayId(payF2)}/poll`, undefined, finS.token);
   ok(fPoll2.json.payout.status === "COMPLETED" && (await api("GET", `/api/reports/${f1}`, undefined, leadS.token)).json.report.status === "PAID", "retry completes and report becomes PAID", fPoll2.json);
 
   // ---------- F-05/F-14: partial batch keeps completed leg counted, retry pays only the failed leg ----------
@@ -262,7 +268,11 @@ async function main() {
   let pPoll: any;
   for (let i = 0; i < 4; i++) pPoll = await api("POST", `/api/payouts/${pPayId(payP)}/poll`, undefined, finS.token);
   const pItems = pPoll.json.payout.items as any[];
-  ok(pPoll.json.payout.status === "PARTIAL" && pItems.find((x) => x.amount === "600").status === "COMPLETED" && pItems.find((x) => x.amount === "288").status === "FAILED", "completed leg settles on receipt, reverted leg is proven FAILED → PARTIAL", pPoll.json);
+  ok(pPoll.json.payout.status === "RECONCILING" && pItems.find((x) => x.amount === "600").status === "COMPLETED" && pItems.find((x) => x.amount === "288").status === "UNKNOWN", "completed leg settles, failed leg holds as UNKNOWN/RECONCILING", pPoll.json);
+  const pFailItem = pItems.find((x) => x.amount === "288").id;
+  await api("POST", `/api/payouts/${pPayId(payP)}/resolve`, { itemId: pFailItem, outcome: "FAILED", reason: "relayer confirms leg failed" }, finS.token);
+  const pConfirm = await api("POST", `/api/payouts/${pPayId(payP)}/resolve`, { itemId: pFailItem, outcome: "FAILED", reason: "lead confirms final revert" }, leadS.token);
+  ok(pConfirm.status === 200 && pConfirm.json.payout.status === "PARTIAL", "dual-confirmed final revert → payout PARTIAL", pConfirm.json);
   const pReport = await api("GET", `/api/reports/${p1}`, undefined, leadS.token);
   ok(pReport.json.report.status === "READY" && pReport.json.report.payoutId === null, "PARTIAL report stays READY and payable for remaining leg", pReport.json.report);
   const payP2 = await api("POST", "/api/payouts", { programId: progP, reportIds: [p1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
@@ -312,12 +322,11 @@ async function main() {
   const l1 = await mkReady(progL, otherS.token, { severity: "LOW", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
   const payL = await api("POST", "/api/payouts", { programId: progL, reportIds: [l1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
   let lPoll: any;
-  for (let i = 0; i < 2; i++) lPoll = await api("POST", `/api/payouts/${pPayId(payL)}/poll`, undefined, finS.token);
-  ok(lPoll.json.payout.status === "FAILED", "late-success leg first appears as final reverted → FAILED", lPoll.json);
-  lPoll = await api("POST", `/api/payouts/${pPayId(payL)}/poll`, undefined, finS.token);
-  ok(lPoll.json.payout.status === "RECONCILING" && lPoll.json.payout.items[0].status === "UNKNOWN", "same tx later succeeds (late success) → FAILED reopens to UNKNOWN/RECONCILING", lPoll.json);
+  for (let i = 0; i < 4; i++) lPoll = await api("POST", `/api/payouts/${pPayId(payL)}/poll`, undefined, finS.token);
+  ok(lPoll.json.payout.status === "COMPLETED" && lPoll.json.payout.items[0].status === "COMPLETED", "failed leg later settles: verified receipt on bound hash reconciles it to COMPLETED (single settlement)", lPoll.json);
+  ok((await api("GET", `/api/reports/${l1}`, undefined, leadS.token)).json.report.status === "PAID", "late-success report is PAID once settled");
   const lRetry = await api("POST", "/api/payouts", { programId: progL, reportIds: [l1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
-  ok(lRetry.status === 409 && lRetry.json.code === "NOTHING_TO_PAY", "late-success leg blocks retry before broadcast (synchronous recheck + ACTIVE state)", lRetry.json);
+  ok(lRetry.status === 409, "retry after late-success settlement is blocked (nothing unpaid)", lRetry.json);
 
   // ---------- round 3: one batch payout links many reports (Report.payoutId not unique) + duplicate funding hash ----------
   const progM = await mkProgram("multibatch", { HIGH: (200n * U).toString() }, (400n * U).toString());

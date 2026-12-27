@@ -10,9 +10,10 @@ let cached: HinkalAdapter | null = null;
 export { isProductionMode } from "../env";
 
 export function getAdapter(): HinkalAdapter {
-  if (cached) return cached;
-  // Validate PONGO_MODE on EVERY adapter path (including sdk), then enforce production rules.
+  // Revalidate environment on every access, including when an adapter instance is cached.
   const production = isProductionMode();
+  if (production && process.env.PONGO_DEMO_MODE === "1") throw new Error("PONGO_DEMO_MODE must be off in PONGO_MODE=production");
+  if (cached) return cached;
   const kind = process.env.HINKAL_ADAPTER === "sdk" ? "sdk" : "mock";
   if (production && kind === "mock") throw new Error("PONGO_MODE=production requires HINKAL_ADAPTER=sdk; mock adapter is refused in production");
   if (production && process.env.PONGO_DEMO_MODE === "1") throw new Error("PONGO_DEMO_MODE must be off in PONGO_MODE=production");
