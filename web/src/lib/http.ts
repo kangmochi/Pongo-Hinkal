@@ -2,16 +2,24 @@ import { NextResponse } from "next/server";
 import { AppError, badRequest } from "./errors";
 import type { ZodType } from "zod";
 
-/** Wrap a route handler: AppError -> JSON {error, code}, anything else -> 500. */
+const NO_STORE = "private, no-store, max-age=0";
+
+function harden(res: Response): Response {
+  res.headers.set("Cache-Control", NO_STORE);
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  return res;
+}
+
+/** Wrap a route handler: AppError -> JSON {error, code}, anything else -> 500. All API responses are no-store. */
 export async function handle(fn: () => Promise<NextResponse | Response>): Promise<Response> {
   try {
-    return await fn();
+    return harden(await fn());
   } catch (e) {
     if (e instanceof AppError) {
-      return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
+      return harden(NextResponse.json({ error: e.message, code: e.code }, { status: e.status }));
     }
     console.error("[api] unhandled", e);
-    return NextResponse.json({ error: "internal error", code: "INTERNAL" }, { status: 500 });
+    return harden(NextResponse.json({ error: "internal error", code: "INTERNAL" }, { status: 500 }));
   }
 }
 
@@ -32,5 +40,5 @@ export async function parseBody<T>(req: Request, schema: ZodType<T>): Promise<T>
 }
 
 export function jsonError(code: string, message: string, status: number): Response {
-  return NextResponse.json({ error: message, code }, { status });
+  return harden(NextResponse.json({ error: message, code }, { status }));
 }

@@ -1,4 +1,3 @@
- 1498957Environment variables loaded from .env
 PASS  health: mock adapter
 PASS  mutating route without session → 401
 PASS  forged bearer token rejected
@@ -15,7 +14,9 @@ PASS  new program starts PENDING_FUNDING
 PASS  duplicate slug → 409
 PASS  report on PENDING_FUNDING program → 409
 PASS  non-owner cannot activate program
-PASS  owner activates program (mock mode)
+PASS  activation without fundingTxHash → 400 FUNDING_TX_REQUIRED
+PASS  activation with malformed fundingTxHash → 400
+PASS  owner activates program with verified funding hash (mock)
 PASS  PUBLIC_ROUTING with own address → 201
 PASS  recipient != session without signature → 403 RECIPIENT_PROOF_REQUIRED
 PASS  recipient != session with valid recipientSignature → 201
@@ -35,18 +36,23 @@ PASS  SECURITY_LEAD sets final severity + EMBARGO
 PASS  anonymous GET of embargoed report reveals only id/status
 PASS  public program page data hides embargoed report metadata
 PASS  public program payouts omit recipientsJson/scheduleId
+PASS  embargoed report in public program payload has no releaseAt/embargo metadata
+PASS  public reportCount excludes embargoed reports
 PASS  RELEASE before releaseAt → 409
 PASS  RELEASE after releaseAt → READY
 PASS  split sum != tier → 409 ALLOCATION_SUM_MISMATCH
 PASS  duplicate split role → 409
-PASS  80/20 Finder + Triager split saved
+PASS  random triager address without signature → 403 ALLOCATION_PROOF_REQUIRED
+PASS  split rejected before proof
+PASS  80/20 Finder + Triager split saved (triager = acting lead wallet, self-approved)
 PASS  FINANCE cannot set allocations
 PASS  SECURITY_LEAD cannot execute payout
 PASS  SHIELDED report via Mode A → 409 MODE_MISMATCH
 PASS  PUBLIC report via Mode B → 409 MODE_MISMATCH
 PASS  Mode A payout: PENDING with 2 split items
-PASS  second payout for the same allocation → 409 (idempotent guard)
-PASS  poll 4x → all items COMPLETED + payout COMPLETED
+PASS  second payout while items are ACTIVE → 409 (idempotent guard)
+PASS  relayer 'completed' alone is NOT final: poll 4x → items SENT awaiting receipt confirmations
+PASS  poll 5x → receipt confirmations reached → COMPLETED
 PASS  report PAID only after all split items completed
 PASS  Mode B payout: PENDING with item SENT (tx hash only)
 PASS  Mode B report NOT PAID from tx hash alone
@@ -56,9 +62,55 @@ PASS  Mode B report PAID after receipt verification
 PASS  anonymous payout detail omits items and scheduleId
 PASS  staff payout detail includes items + scheduleId
 PASS  budget committed = 200 (split) + 10 (shielded)
+PASS  program concurrency created
+PASS  program concurrency activated
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  two parallel payouts vs 1x budget → exactly one accepted, one 409
+PASS  committed budget never exceeds allocation after race
+PASS  program allfail created
+PASS  program allfail activated
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  all-failed test payout created
+PASS  relayer leg failed → payout FAILED
+PASS  failed payout releases report (READY, payoutId cleared)
+PASS  retry after all-failed creates a fresh payout item
+PASS  retry completes and report becomes PAID
+PASS  program partial created
+PASS  program partial activated
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  partial test split saved (other=reporter, lead=acting lead)
+PASS  partial test payout created with 2 items
+PASS  one leg completed, one failed → PARTIAL
+PASS  PARTIAL report stays READY and payable for remaining leg
+PASS  retry plans only the FAILED allocation (277)
+PASS  split fully paid after retry → report PAID
+PASS  budget committed = 500 + 277 (failed attempts excluded)
+PASS  program unknown created
+PASS  program unknown activated
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  ambiguous Mode B broadcast → item UNKNOWN, payout RECONCILING
+PASS  resolve requires staff session
+PASS  staff marks UNKNOWN leg FAILED → payout FAILED
+PASS  resolved report released for retry
+PASS  retry after resolve sends again
+PASS  retried Mode B leg confirms after 2 receipt polls
+PASS  reports list supports limit + nextCursor
+PASS  cursor returns the next page without overlap
+PASS  approval trail requires staff session
+PASS  approval hash chain verifies + head hash exposed for anchoring
 PASS  GET /api/audit?viewingKey=... no longer exists (405)
 PASS  all-zero viewing key rejected
 PASS  mock audit returns FORMAT_VALID (never 'accepted/verified')
-
-E2E OK — 60 assertions passed
+E2E OK - 114 assertions passed
 API E2E passed on port 3100

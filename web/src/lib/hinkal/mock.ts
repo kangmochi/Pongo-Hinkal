@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { FundingEvidence } from "../funding";
 import type { FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, SendStatusValue, TokenBalance } from "./types";
 
 /**
@@ -9,7 +10,9 @@ import type { FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, SendStatusValu
  */
 export class MockHinkalAdapter implements HinkalAdapter {
   readonly kind = "mock" as const;
-  private schedules = new Map<string, { chainId: number; polls: number; recipients: number }>();
+  private schedules = new Map<string, { chainId: number; polls: number; recipients: string[]; amounts: string[] }>();
+  /** recipient keys whose first leg is forced to fail (test hook: address ending "dead" fails once) */
+  private failedOnce = new Set<string>();
   private txs = new Map<string, { polls: number }>();
 
   private static hash(...parts: string[]): string {
@@ -35,7 +38,7 @@ export class MockHinkalAdapter implements HinkalAdapter {
       MockHinkalAdapter.hash("deposit", String(args.chainId), args.token, args.amounts.join(","), args.recipients.join(","), randomUUID()),
     );
     const scheduleId = "mock-" + randomUUID();
-    this.schedules.set(scheduleId, { chainId: args.chainId, polls: 0, recipients: args.recipients.length });
+    this.schedules.set(scheduleId, { chainId: args.chainId, polls: 0, recipients: [...args.recipients], amounts: [...args.amounts] });
     return { depositTxHash, scheduleId };
   }
 
@@ -49,21 +52,46 @@ export class MockHinkalAdapter implements HinkalAdapter {
     return {
       scheduleId,
       chainId: s.chainId,
-      transactions: Array.from({ length: s.recipients }, () => ({
-        status,
-        scheduledTime: now,
-        txHash: status === "sent_on_chain" || status === "completed" ? this.track(MockHinkalAdapter.hash("payout", scheduleId)) : null,
-      })),
+      transactions: s.recipients.map((recipient, i) => {
+        // deterministic test hook: an amount ending in "77" fails its first attempt, then succeeds on retry
+        const failOnce = (s.amounts[i] ?? "").endsWith("77");
+        let legStatus: SendStatusValue = status;
+        if (failOnce) {
+          const key = `modea:${s.amounts[i]}`;
+          if (!this.failedOnce.has(key)) {
+            this.failedOnce.add(key);
+            legStatus = "failed";
+          }
+        }
+        return {
+          status: legStatus,
+          scheduledTime: now,
+          txHash: legStatus === "sent_on_chain" || legStatus === "completed" ? this.track(MockHinkalAdapter.hash("payout", scheduleId, String(i))) : null,
+        };
+      }),
     };
+  }
+
+  private maybeThrowOnce(kind: string, args: { amount: string; recipientInfoRaw: string }) {
+    // deterministic test hook: an amount of 777 throws once in Mode B (ambiguous broadcast -> UNKNOWN leg)
+    if (args.amount === "777") {
+      const key = `modeb:${kind}:${args.recipientInfoRaw}:${args.amount}`;
+      if (!this.failedOnce.has(key)) {
+        this.failedOnce.add(key);
+        throw new Error("mock mode B broadcast timeout (ambiguous outcome)");
+      }
+    }
   }
 
   async privateTransfer(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }) {
     if (!args.recipientInfoRaw) throw new Error("recipientInfoRaw required");
+    this.maybeThrowOnce("transfer", args);
     return { txHash: this.track(MockHinkalAdapter.hash("transfer", String(args.chainId), args.token, args.amount, args.recipientInfoRaw)) };
   }
 
   async depositForOther(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }) {
     if (!args.recipientInfoRaw) throw new Error("recipientInfoRaw required");
+    this.maybeThrowOnce("dfo", args);
     return { txHash: this.track(MockHinkalAdapter.hash("depositForOther", String(args.chainId), args.token, args.amount, args.recipientInfoRaw)) };
   }
 
@@ -76,5 +104,12 @@ export class MockHinkalAdapter implements HinkalAdapter {
     if (!t) return { found: false, success: false, confirmations: 0 };
     t.polls += 1;
     return { found: true, success: true, confirmations: t.polls };
+  }
+
+  /** Mock funding evidence: any 0x + 64 hex hash is treated as a confirmed shield from the owner wallet. */
+  async getFundingEvidence(txHash: string, expectedFrom: string): Promise<FundingEvidence> {
+    if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) return { found: false, success: false, confirmations: 0, from: null, targetsHinkal: false, amount: null };
+    this.track(txHash);
+    return { found: true, success: true, confirmations: 3, from: expectedFrom, targetsHinkal: true, amount: "1" };
   }
 }

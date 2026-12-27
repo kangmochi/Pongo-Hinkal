@@ -53,4 +53,4 @@ export async function hinkalReadOnlyFromKey(signer: Signer, nullifyingKey: strin
   return loadHelpers().prepareEthersHinkalFromNullifyingKey(signer, nullifyingKey, cfg);
 }
 
-export { BNB_CHAIN_ID, BNB_RPC, HINKAL_BNB, TOKENS, DEFAULTS, assertBudget } from "./config.js";
+export { BNB_CHAIN_ID, BNB_RPC, HINKAL_BNB, TOKENS, DEFAULTS, assertBudget, defaultFeeHaircutUsd } from "./config.js";

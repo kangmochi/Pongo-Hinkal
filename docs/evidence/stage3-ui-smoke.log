@@ -15,5 +15,4 @@ PASS  SECURITY_LEAD START_TRIAGE succeeds
 PASS  program page opens from landing
 PASS  submit report via UI succeeds (status SUBMITTED)
 PASS  audit shows FORMAT VALID (not accepted) + ledger
-
 UI SMOKE: 17/17 passed

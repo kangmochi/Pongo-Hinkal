@@ -38,10 +38,70 @@ jobs:
       - run: npx prisma db push
       - run: npm test
       - run: npm run build
-      - name: Dependency audit (fails on critical)
-        run: npm audit --omit=dev --audit-level=critical
-      - name: Dependency audit report (high/moderate informational)
+      - name: Dependency audit gate (critical fails; high only if not allowlisted)
+        run: node scripts/audit-gate.mjs
+      - name: Dependency audit report (informational)
         run: npm audit --omit=dev || true
+
+  e2e:
+    name: API E2E (mock adapter, 114 assertions)
+    runs-on: ubuntu-latest
+    needs: web
+    defaults:
+      run:
+        working-directory: web
+    env:
+      DATABASE_URL: file:./dev.db
+      HINKAL_ADAPTER: mock
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run build
+      - name: Run API E2E suite (starts its own server on :3100)
+        run: bash scripts/run-e2e.sh
+
+  ui-smoke:
+    name: UI smoke (headless Chrome via CDP, 17 assertions)
+    runs-on: ubuntu-latest
+    needs: web
+    defaults:
+      run:
+        working-directory: web
+    env:
+      DATABASE_URL: file:./dev.db
+      HINKAL_ADAPTER: mock
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run build
+      - name: Seed demo DB and start Chrome + server
+        run: |
+          export PONGO_DEMO_MODE=1 RATE_LIMIT_PER_MIN=600
+          LEAD_ADDR=$(node -e "const {Wallet}=require('ethers'); console.log(new Wallet('0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d').address.toLowerCase())")
+          FIN_ADDR=$(node -e "const {Wallet}=require('ethers'); console.log(new Wallet('0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a').address.toLowerCase())")
+          echo "SECURITY_LEAD_ADDRESSES=$LEAD_ADDR" >> "$GITHUB_ENV"
+          echo "FINANCE_ADDRESSES=$FIN_ADDR" >> "$GITHUB_ENV"
+          echo "SESSION_SECRET=local-ci-session-secret-0123456789" >> "$GITHUB_ENV"
+          npx prisma db push --skip-generate
+          npx tsx prisma/seed.ts
+          npx tsx prisma/demo-data.ts
+          npx next start -p 3100 > /tmp/pongo-ui-server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3100/api/health >/dev/null && break; sleep 1; done
+          google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port=9223 --user-data-dir=/tmp/chrome-ui about:blank > /tmp/chrome-ui.log 2>&1 &
+          sleep 3
+          node scripts/ui-smoke.mjs
 
   poc:
     name: POC (TypeScript typecheck)

@@ -9,11 +9,20 @@ function hashEntry(prevHash: string | null, e: Entry, timestampIso: string): str
     .digest("hex");
 }
 
+function isPostgres(): boolean {
+  const url = process.env.DATABASE_URL ?? "";
+  return url.startsWith("postgres://") || url.startsWith("postgresql://");
+}
+
 /**
- * Append-only, hash-chained approval log entry.
- * Must be called inside the same transaction as the state change it records.
+ * Append-only, hash-chained approval log entry (audit F-11 retest).
+ * - On PostgreSQL a transaction-scoped advisory lock serializes appends so two concurrent
+ *   transactions cannot both read the same prevHash (fork).
+ * - ApprovalLog.prevHash is UNIQUE, so a fork is rejected at the DB level; the caller's
+ *   transaction fails instead of silently corrupting the chain.
  */
 export async function appendApproval(tx: Prisma.TransactionClient, entry: Entry) {
+  if (isPostgres()) await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(424242)");
   const prev = await tx.approvalLog.findFirst({ orderBy: [{ timestamp: "desc" }, { id: "desc" }] });
   const timestamp = new Date();
   const prevHash = prev?.hash ?? null;
@@ -22,7 +31,9 @@ export async function appendApproval(tx: Prisma.TransactionClient, entry: Entry)
   });
 }
 
-export function verifyApprovalChain(logsAsc: { entityId: string; actorRole: string; actorAddress: string | null; action: string; timestamp: Date; prevHash: string | null; hash: string }[]) {
+type ChainLog = { entityId: string; actorRole: string; actorAddress: string | null; action: string; timestamp: Date; prevHash: string | null; hash: string };
+
+export function verifyApprovalChain(logsAsc: ChainLog[]): boolean {
   let prevHash: string | null = null;
   for (const l of logsAsc) {
     const expected = hashEntry(prevHash, l, l.timestamp.toISOString());
@@ -30,4 +41,11 @@ export function verifyApprovalChain(logsAsc: { entityId: string; actorRole: stri
     prevHash = l.hash;
   }
   return true;
+}
+
+/** External anchor: set APPROVAL_ANCHOR_HASH to the last known head hash; the chain is "anchored" while it matches. */
+export function verifyAnchor(logsAsc: ChainLog[], anchor: string | undefined): { anchored: boolean | null; headHash: string | null } {
+  const headHash = logsAsc.length ? logsAsc[logsAsc.length - 1].hash : null;
+  if (!anchor) return { anchored: null, headHash };
+  return { anchored: headHash === anchor, headHash };
 }

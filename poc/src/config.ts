@@ -33,17 +33,33 @@ function parseMaxUsd(raw: string | undefined): number {
   return n;
 }
 
+function parsePositive(raw: string | undefined, fallback: string, name: string): number {
+  const v = (raw ?? fallback).trim();
+  const n = Number(v);
+  if (v === "" || !Number.isFinite(n) || n <= 0) throw new Error(`Invalid ${name}=${JSON.stringify(raw)} (must be a finite positive number)`);
+  return n;
+}
+
 export const DEFAULTS = {
   cacheFile: process.env.HINKAL_CACHE_FILE || ".hinkal-cache.json",
   /** Max total budget per POC run, in USD. Anything above this is refused by the guard. */
   maxUsd: parseMaxUsd(process.env.POC_MAX_USD),
+  /** Conservative BNB price used to convert the gas/fee haircut to USD. */
+  bnbUsd: parsePositive(process.env.POC_BNB_USD, "700", "POC_BNB_USD"),
+  /** Max gas+fee allowance per POC run in BNB; the USD haircut is derived from this, not hardcoded. */
+  maxGasBnb: parsePositive(process.env.POC_MAX_GAS_BNB, "0.002", "POC_MAX_GAS_BNB"),
 };
+
+/** Worst-case fee haircut in USD = max gas allowance * conservative BNB price. */
+export function defaultFeeHaircutUsd(): number {
+  return DEFAULTS.maxGasBnb * DEFAULTS.bnbUsd;
+}
 
 /**
  * Guard so a live POC can never move more than POC_MAX_USD.
  * Pass the SUM of every leg (all token legs + a gas/fee haircut), not a single leg.
  */
-export function assertBudget(totalUsd: number, feeHaircutUsd = 0.5): void {
+export function assertBudget(totalUsd: number, feeHaircutUsd = defaultFeeHaircutUsd()): void {
   if (!Number.isFinite(totalUsd) || totalUsd <= 0) throw new Error(`Bad POC amount: ${totalUsd}`);
   if (!Number.isFinite(feeHaircutUsd) || feeHaircutUsd < 0) throw new Error(`Bad fee haircut: ${feeHaircutUsd}`);
   const total = totalUsd + feeHaircutUsd;

@@ -14,6 +14,8 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { ethers } from "ethers";
+import type { FundingEvidence } from "../funding";
+import { HINKAL_BSC_ADDRESSES } from "../funding";
 import type { FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, TokenBalance } from "./types";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -50,9 +52,11 @@ export class SdkHinkalAdapter implements HinkalAdapter {
   private hinkal(): Promise<any> {
     if (!this.hinkalPromise) {
       const { helpers } = loadSdk();
+      // File cache is OFF by default on serverless (audit F-08 retest): shared filesystem cache can leak data across requests.
+      const useCache = process.env.HINKAL_USE_FILE_CACHE === "1";
       this.hinkalPromise = helpers.prepareEthersHinkal(this.wallet, {
-        useFileCache: true,
-        cacheFilePath: process.env.HINKAL_CACHE_FILE || ".hinkal-cache.json",
+        useFileCache: useCache,
+        ...(useCache ? { cacheFilePath: process.env.HINKAL_CACHE_FILE || ".hinkal-cache.json" } : {}),
       });
     }
     return this.hinkalPromise as Promise<any>;
@@ -106,9 +110,10 @@ export class SdkHinkalAdapter implements HinkalAdapter {
 
   async readOnlyBalances(viewingKey: string, chainId: number): Promise<TokenBalance[]> {
     const { helpers } = loadSdk();
+    const roUseCache = process.env.HINKAL_USE_FILE_CACHE === "1";
     const ro = await helpers.prepareEthersHinkalFromNullifyingKey(this.wallet, viewingKey, {
-      useFileCache: true,
-      cacheFilePath: process.env.HINKAL_RO_CACHE_FILE || ".hinkal-cache-ro.json",
+      useFileCache: roUseCache,
+      ...(roUseCache ? { cacheFilePath: process.env.HINKAL_RO_CACHE_FILE || ".hinkal-cache-ro.json" } : {}),
     });
     const balances = await ro.getTotalBalances([chainId]);
     return (balances.get(chainId) ?? [])
@@ -121,5 +126,35 @@ export class SdkHinkalAdapter implements HinkalAdapter {
     if (!receipt) return { found: false, success: false, confirmations: 0 };
     const head = await this.provider.getBlockNumber();
     return { found: true, success: receipt.status === 1, confirmations: Math.max(1, head - receipt.blockNumber + 1) };
+  }
+
+  async getFundingEvidence(txHash: string, _expectedFrom: string): Promise<FundingEvidence> {
+    const tx = await this.provider.getTransaction(txHash);
+    if (!tx) return { found: false, success: false, confirmations: 0, from: null, targetsHinkal: false, amount: null };
+    const receipt = await this.provider.getTransactionReceipt(txHash);
+    const head = await this.provider.getBlockNumber();
+    const confirmations = receipt ? Math.max(1, head - receipt.blockNumber + 1) : 0;
+    const success = !!receipt && receipt.status === 1;
+    const to = (tx.to ?? "").toLowerCase();
+    const hinkal = (a: string) => HINKAL_BSC_ADDRESSES.has(a.toLowerCase());
+    let targetsHinkal = hinkal(to);
+    let amount: string | null = null;
+    if (targetsHinkal && tx.value > 0n) amount = tx.value.toString();
+    // ERC-20 Transfer logs into a Hinkal contract: topic0 = Transfer, topic2 = recipient
+    const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+    if (receipt) {
+      let tokenSum = 0n;
+      for (const log of receipt.logs) {
+        if (log.topics.length >= 3 && log.topics[0].toLowerCase() === TRANSFER) {
+          const recipient = "0x" + log.topics[2].slice(26).toLowerCase();
+          if (hinkal(recipient)) {
+            targetsHinkal = true;
+            try { tokenSum += BigInt(log.data); } catch { /* non-standard log */ }
+          }
+        }
+      }
+      if (tokenSum > 0n) amount = (amount ? BigInt(amount) + tokenSum : tokenSum).toString();
+    }
+    return { found: true, success, confirmations, from: tx.from ?? null, targetsHinkal, amount };
   }
 }

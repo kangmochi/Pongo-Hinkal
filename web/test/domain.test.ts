@@ -6,8 +6,10 @@ import { planPayout, payoutStatusFromItems, type ReportForPayout } from "../src/
 import { createReportSchema, triageActionSchema, viewingKeySchema, recipientInfoSchema, setAllocationsSchema } from "../src/lib/validation";
 import { MockHinkalAdapter } from "../src/lib/hinkal/mock";
 import { AppError } from "../src/lib/errors";
-import { parseUnitsStrict } from "../src/lib/money";
-import { verifyApprovalChain } from "../src/lib/approval";
+import { parseUnitsStrict, UINT256_MAX } from "../src/lib/money";
+import { evaluateFundingEvidence } from "../src/lib/funding";
+import { classifyAudit } from "../src/lib/services";
+import { verifyApprovalChain, verifyAnchor } from "../src/lib/approval";
 import { enforceRateLimit } from "../src/lib/ratelimit";
 import { loginMessage } from "../src/lib/auth";
 
@@ -26,7 +28,6 @@ function report(over: Partial<ReportForPayout> = {}): ReportForPayout {
     payoutMode: "PUBLIC_ROUTING",
     recipientAddress: "0x1111111111111111111111111111111111111111",
     recipientInfoRaw: null,
-    payoutId: null,
     allocations: [{ id: "a1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (200n * U).toString() }],
     ...over,
   };
@@ -131,7 +132,7 @@ describe("planPayout with RewardAllocations", () => {
     const plan = planPayout({ program, reports: [shielded], spentSoFar: 0n, mode: "PRIVATE_TRANSFER", now: NOW });
     expect(plan.items[0].recipientInfoRaw).toBe(INFO);
   });
-  it("Mode B: 1 report and 1 allocation only", () => {
+  it("Mode B: 1 report with Finder + Triager split = 2 shielded legs", () => {
     const two = report({
       payoutMode: "SHIELDED_BALANCE",
       allocations: [
@@ -139,12 +140,35 @@ describe("planPayout with RewardAllocations", () => {
         { id: "a2", role: "TRIAGER", recipientAddress: null, recipientInfoRaw: INFO, amount: (100n * U).toString() },
       ],
     });
-    expectCode(() => planPayout({ program, reports: [two], spentSoFar: 0n, mode: "DEPOSIT_FOR_OTHER", now: NOW }), "MODE_B_SINGLE");
+    const plan = planPayout({ program, reports: [two], spentSoFar: 0n, mode: "DEPOSIT_FOR_OTHER", now: NOW });
+    expect(plan.items).toHaveLength(2);
+    expect(plan.items.map((i) => i.legIndex)).toEqual([0, 1]);
+    expectCode(() => planPayout({ program, reports: [report({ payoutMode: "SHIELDED_BALANCE", allocations: two.allocations }), two], spentSoFar: 0n, mode: "PRIVATE_TRANSFER", now: NOW }), "MODE_B_SINGLE_REPORT");
+  });
+  it("retry: FAILED allocations are replanned, ACTIVE/COMPLETED ones are skipped; nothing left -> NOTHING_TO_PAY", () => {
+    const split = report({
+      allocations: [
+        { id: "a1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (160n * U).toString(), existing: "COMPLETED" },
+        { id: "a2", role: "TRIAGER", recipientAddress: "0x3333333333333333333333333333333333333333", recipientInfoRaw: null, amount: (40n * U).toString(), existing: "FAILED" },
+      ],
+    });
+    const plan = planPayout({ program, reports: [split], spentSoFar: 160n * U, mode: "PRIVATE_SEND_BATCH", now: NOW });
+    expect(plan.items).toHaveLength(1);
+    expect(plan.items[0].allocationId).toBe("a2");
+    expect(plan.totalAmount).toBe((40n * U).toString());
+    const allDone = report({
+      allocations: [{ id: "a1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (200n * U).toString(), existing: "COMPLETED" }],
+    });
+    expectCode(() => planPayout({ program, reports: [allDone], spentSoFar: 200n * U, mode: "PRIVATE_SEND_BATCH", now: NOW }), "NOTHING_TO_PAY");
+    const active = report({
+      allocations: [{ id: "a1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (200n * U).toString(), existing: "ACTIVE" }],
+    });
+    expectCode(() => planPayout({ program, reports: [active], spentSoFar: 200n * U, mode: "PRIVATE_SEND_BATCH", now: NOW }), "NOTHING_TO_PAY");
   });
   it("budget exceeded, duplicates, not READY, already paid", () => {
     expectCode(() => planPayout({ program: { ...program, allocatedBudget: (100n * U).toString() }, reports: [report()], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "BUDGET_EXCEEDED");
     expectCode(() => planPayout({ program, reports: [report({ status: "TRIAGING" })], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "REPORT_NOT_READY");
-    expectCode(() => planPayout({ program, reports: [report({ payoutId: "x" })], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "ALREADY_PAID");
+    expectCode(() => planPayout({ program, reports: [report({ status: "PAID" })], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "ALREADY_PAID");
     expectCode(() => planPayout({ program, reports: [report(), report()], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "DUPLICATE_REPORT");
   });
 });
@@ -199,6 +223,12 @@ describe("strict amount parser", () => {
       expect(parseUnitsStrict(bad, 18), bad).toBeNull();
     }
   });
+  it("uint256 range: max accepted, 60 whole digits + 18 fraction rejected", () => {
+    expect(parseUnitsStrict("115792089237316195423570985008687907853269984665640564039457.584007913129639935", 18)).toBe(UINT256_MAX.toString());
+    expect(parseUnitsStrict("115792089237316195423570985008687907853269984665640564039457.584007913129639936", 18)).toBeNull();
+    expect(parseUnitsStrict("9".repeat(60) + "." + "9".repeat(18), 18)).toBeNull();
+    expect(parseUnitsStrict("9".repeat(80), 0)).toBeNull();
+  });
 });
 
 describe("approval log hash chain", () => {
@@ -214,6 +244,9 @@ describe("approval log hash chain", () => {
     expect(verifyApprovalChain([a, b])).toBe(true);
     expect(verifyApprovalChain([a, { ...b, action: "RELEASE" }])).toBe(false);
     expect(verifyApprovalChain([{ ...a, hash: "00" }, b])).toBe(false);
+    expect(verifyAnchor([a, b], b.hash).anchored).toBe(true);
+    expect(verifyAnchor([a, b], "deadbeef").anchored).toBe(false);
+    expect(verifyAnchor([a, b], undefined).anchored).toBeNull();
   });
 });
 
@@ -242,6 +275,32 @@ describe("auth message", () => {
   });
 });
 
+describe("funding evidence (F-07)", () => {
+  const owner = "0x1111111111111111111111111111111111111111";
+  const ok = { found: true, success: true, confirmations: 3, from: owner, targetsHinkal: true, amount: "1000000000000000000" };
+  it("accepts verified Hinkal funding from the owner", () => {
+    expect(evaluateFundingEvidence(ok, owner, 2).ok).toBe(true);
+  });
+  it("rejects wrong sender, non-Hinkal target, zero amount, low confirmations, reverted or missing tx", () => {
+    expect(evaluateFundingEvidence({ ...ok, from: "0x2222222222222222222222222222222222222222" }, owner, 2).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ok, targetsHinkal: false }, owner, 2).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ok, amount: "0" }, owner, 2).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ok, amount: null }, owner, 2).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ok, confirmations: 1 }, owner, 2).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ok, success: false }, owner, 2).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ok, found: false }, owner, 2).ok).toBe(false);
+  });
+});
+
+describe("audit state classification (F-09)", () => {
+  it("mock or failed read never leaves FORMAT_VALID; sdk without balances is INITIALIZED only", () => {
+    expect(classifyAudit({ adapterKind: "mock", readOk: true, nonZeroBalances: 0 }).state).toBe("FORMAT_VALID");
+    expect(classifyAudit({ adapterKind: "sdk", readOk: false, nonZeroBalances: 0 }).state).toBe("FORMAT_VALID");
+    expect(classifyAudit({ adapterKind: "sdk", readOk: true, nonZeroBalances: 0 })).toEqual({ state: "INITIALIZED", initialized: true, balancesVerified: false });
+    expect(classifyAudit({ adapterKind: "sdk", readOk: true, nonZeroBalances: 2 })).toEqual({ state: "BALANCES_VERIFIED", initialized: true, balancesVerified: true });
+  });
+});
+
 describe("MockHinkalAdapter", () => {
   it("schedule advances pending -> completed and receipts confirm after 2 polls", async () => {
     const a = new MockHinkalAdapter();
@@ -259,5 +318,22 @@ describe("MockHinkalAdapter", () => {
     expect((await a.getTransactionReceipt(t.txHash)).confirmations).toBe(1);
     expect((await a.getTransactionReceipt(t.txHash)).confirmations).toBe(2);
     expect((await a.getTransactionReceipt("0x" + "00".repeat(32))).found).toBe(false);
+  });
+  it("batch legs get distinct tx hashes and funding evidence validates format", async () => {
+    const a = new MockHinkalAdapter();
+    const { scheduleId } = await a.privateSendBatch({
+      chainId: 56,
+      token: program.tokenAddress,
+      recipients: ["0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222"],
+      amounts: ["1", "2"],
+    });
+    let st;
+    for (let i = 0; i < 4; i++) st = await a.getSendStatus(scheduleId);
+    const hashes = st!.transactions.map((t) => t.txHash);
+    expect(hashes[0]).toBeTruthy();
+    expect(hashes[0]).not.toBe(hashes[1]);
+    const ev = await a.getFundingEvidence("0x" + "ab".repeat(32), "0x1111111111111111111111111111111111111111");
+    expect(evaluateFundingEvidence(ev, "0x1111111111111111111111111111111111111111", 2).ok).toBe(true);
+    expect((await a.getFundingEvidence("0x1234", "0x1111111111111111111111111111111111111111")).found).toBe(false);
   });
 });

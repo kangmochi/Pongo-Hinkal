@@ -367,7 +367,7 @@ export default function DashboardPage() {
                             {selectable ? (
                               <input type="checkbox" aria-label={`Select report ${r.id}`} checked={selected.includes(r.id)} onChange={() => toggleSelect(r.id)} className="h-4 w-4 accent-[#111]" />
                             ) : (
-                              <span className="text-ink/25">—</span>
+                              <span className="text-ink/25">-</span>
                             )}
                           </td>
                           <td className="font-mono text-[11px] whitespace-nowrap">
@@ -378,7 +378,7 @@ export default function DashboardPage() {
                           </td>
                           <td className="max-w-[240px]">
                             {r.embargoed || !r.title ? (
-                              <p className="font-mono text-[12px] text-ink/60 italic">Embargoed — hidden until release</p>
+                              <p className="font-mono text-[12px] text-ink/60 italic">Embargoed - hidden until release</p>
                             ) : (
                               <>
                                 <p className="font-semibold truncate" title={r.title}>{r.title}</p>
@@ -393,7 +393,7 @@ export default function DashboardPage() {
                               <p className="font-mono text-[10px] text-ink/65 mt-0.5">⏱ {countdown(new Date(r.embargo.releaseAt).getTime() - Date.now())}</p>
                             )}
                           </td>
-                          <td className="font-mono text-[12px] font-bold whitespace-nowrap">{r.embargoed ? "—" : <>{fmtUnits(reward, 18, 0)} <span className="text-[10px] font-normal text-ink/60">USDT</span></>}</td>
+                          <td className="font-mono text-[12px] font-bold whitespace-nowrap">{r.embargoed ? "-" : <>{fmtUnits(reward, 18, 0)} <span className="text-[10px] font-normal text-ink/60">USDT</span></>}</td>
                         </tr>
                       );
                     })}
@@ -436,7 +436,7 @@ export default function DashboardPage() {
                 </li>
               ))}
             </ul>
-            <p className="font-mono text-[10px] text-ink/55 mt-2">dummy data — replaced once an indexer is live</p>
+            <p className="font-mono text-[10px] text-ink/55 mt-2">dummy data - replaced once an indexer is live</p>
           </div>
 
           <div className="hidden lg:block">
@@ -497,7 +497,7 @@ export default function DashboardPage() {
             ) : !staff && drawer.pocSummary === undefined ? (
               <p className="text-sm text-ink/75">Sign in as SECURITY_LEAD or FINANCE (or as the reporter) to see full report details.</p>
             ) : (
-              <ReportDetail report={drawer} role={role} busy={busy} triage={triage} setAllocations={setAllocations} programName={programById[drawer.programId]?.name} />
+              <ReportDetail report={drawer} role={role} busy={busy} triage={triage} setAllocations={setAllocations} programName={programById[drawer.programId]?.name} sessionAddress={session?.address ?? null} />
             )}
           </div>
         </div>
@@ -584,9 +584,11 @@ function ReportDetail({
   triage,
   setAllocations,
   programName,
+  sessionAddress,
 }: {
   report: Report;
   role: string | null;
+  sessionAddress?: string | null;
   busy: boolean;
   triage: (id: string, body: Record<string, unknown>) => void;
   setAllocations: (id: string, allocations: { role: string; amount: string; recipientAddress?: string; recipientInfoRaw?: string }[]) => void;
@@ -602,7 +604,11 @@ function ReportDetail({
     if (!tri || total === 0n) return 0;
     return Number((BigInt(tri.amount) * 100n) / total);
   });
-  const [triagerAddr, setTriagerAddr] = useState(report.allocations?.find((a) => a.role === "TRIAGER")?.recipientAddress ?? "");
+  const [triagerAddr, setTriagerAddr] = useState(
+    report.allocations?.find((a) => a.role === "TRIAGER")?.recipientAddress ?? sessionAddress ?? "",
+  );
+  // Only the reporter and the acting SECURITY_LEAD wallets are pre-approved recipients; any other address needs a recipientSignature.
+  const triagerProofNeeded = !!triagerAddr && !!sessionAddress && !!report.reporterAddress && triagerAddr.toLowerCase() !== sessionAddress.toLowerCase() && triagerAddr.toLowerCase() !== report.reporterAddress.toLowerCase();
   const st = report.status;
   const isLead = role === "SECURITY_LEAD";
   const isFin = role === "FINANCE";
@@ -639,7 +645,7 @@ function ReportDetail({
 
       <div className="border-2 border-ink rounded-lg p-3 bg-paper">
         <p className="zlabel">PoC summary</p>
-        <p className="text-[13px] whitespace-pre-wrap leading-snug">{report.pocSummary ?? "—"}</p>
+        <p className="text-[13px] whitespace-pre-wrap leading-snug">{report.pocSummary ?? "-"}</p>
       </div>
 
       <div className="grid gap-1 font-mono text-[11px]">
@@ -679,6 +685,11 @@ function ReportDetail({
                   <input className="zinput py-1! text-[11px] font-mono" value={triagerAddr} onChange={(e) => setTriagerAddr(e.target.value)} placeholder="0x…" disabled={triagerPct === 0} />
                 </label>
               </div>
+              <p className="font-mono text-[10px] text-ink/65">
+                {triagerProofNeeded
+                  ? "This address is not your lead session wallet or the reporter; the API will require a signed recipient proof (recipientSignature)."
+                  : "Defaults to your SECURITY_LEAD session wallet (self-approved recipient)."}
+              </p>
               <button className="zbtn zbtn-sm" disabled={busy} onClick={saveSplit}>SAVE SPLIT ({triagerPct}% TRIAGER)</button>
             </div>
           )}
@@ -686,7 +697,7 @@ function ReportDetail({
       )}
 
       <div>
-        <p className="zlabel">Role actions — {role ?? "not signed in"}</p>
+        <p className="zlabel">Role actions - {role ?? "not signed in"}</p>
         <div className="grid gap-2">
           {st === "SUBMITTED" && (
             <button className="zbtn zbtn-butter zbtn-sm" disabled={busy || !isLead} onClick={() => triage(report.id, { action: "START_TRIAGE" })}>START TRIAGE (SECURITY_LEAD)</button>
@@ -713,7 +724,7 @@ function ReportDetail({
               <button className="zbtn zbtn-lime zbtn-sm" disabled={busy || !(isLead || isFin)} onClick={() => triage(report.id, { action: "RELEASE" })}>RELEASE → READY (after releaseAt)</button>
               <div className="border-2 border-dashed border-ink rounded-lg p-2.5 bg-paper grid gap-2">
                 <label>
-                  <span className="zlabel">Early release — reason (FINANCE only)</span>
+                  <span className="zlabel">Early release - reason (FINANCE only)</span>
                   <input className="zinput py-1.5! text-[12px]" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="patch is live on mainnet" />
                 </label>
                 <button className="zbtn zbtn-coral zbtn-sm" disabled={busy || !isFin} onClick={() => triage(report.id, { action: "EARLY_RELEASE", reason })}>EARLY RELEASE (FINANCE + reason)</button>
@@ -723,7 +734,7 @@ function ReportDetail({
           {st !== "PAID" && st !== "REJECTED" && (
             <button className="zbtn zbtn-sm" disabled={busy || !isLead || !!report.payoutId} onClick={() => triage(report.id, { action: "REJECT" })}>REJECT REPORT</button>
           )}
-          {st === "READY" && <p className="text-[12px] text-ink/70">Report is READY — tick its row in the table to load it into the Payout Executor.</p>}
+          {st === "READY" && <p className="text-[12px] text-ink/70">Report is READY - tick its row in the table to load it into the Payout Executor.</p>}
           {st === "REJECTED" && <p className="text-[12px] font-bold">Report rejected.</p>}
           {st === "PAID" && <p className="text-[12px] font-bold">✓ Paid privately.</p>}
           {!isLead && !isFin && <p className="text-[12px] text-ink/70">Sign in as SECURITY_LEAD or FINANCE to act on this report.</p>}

@@ -1,4 +1,4 @@
-// Pongo — Prisma schema (Stage 4 audit fixes)
+// Pongo - Prisma schema (Stage 4 audit fixes)
 // PostgreSQL production schema (prisma db push --schema prisma/schema.postgres.prisma)
 // Use the external durable PostgreSQL DATABASE_URL; file: SQLite is local-only.
 // All token amounts are stored as decimal strings (wei) so bigint stays safe.
@@ -42,7 +42,7 @@ model Report {
   recipientInfoRaw String?
   status           String   @default("SUBMITTED")
   releaseAt        DateTime?
-  payoutId         String?
+  payoutId         String?  @unique
   createdAt        DateTime @default(now())
   allocations      RewardAllocation[]
 }
@@ -56,7 +56,7 @@ model RewardAllocation {
   recipientInfoRaw String?
   amount           String
   createdAt        DateTime @default(now())
-  payoutItem       PayoutItem?
+  payoutItems      PayoutItem[]
 }
 
 model Payout {
@@ -81,8 +81,12 @@ model PayoutItem {
   id               String   @id @default(cuid())
   payoutId         String
   payout           Payout   @relation(fields: [payoutId], references: [id])
-  allocationId     String   @unique
+  allocationId     String
   allocation       RewardAllocation @relation(fields: [allocationId], references: [id])
+  // equals allocationId while the item is active (blocks double payment); null once terminal FAILED so retry can create a new item
+  activeKey        String?  @unique
+  // deterministic position in the Hinkal batch request (leg identity for relayer status mapping)
+  legIndex         Int?
   recipientAddress String?
   recipientInfoRaw String?
   amount           String
@@ -90,6 +94,9 @@ model PayoutItem {
   txHash           String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+
+  @@index([allocationId])
+  @@index([payoutId])
 }
 
 model ApprovalLog {
@@ -99,7 +106,7 @@ model ApprovalLog {
   actorAddress String?
   action       String
   timestamp    DateTime @default(now())
-  prevHash     String?
+  prevHash     String?  @unique
   hash         String   @unique
 }
 

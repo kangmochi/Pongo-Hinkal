@@ -22,6 +22,14 @@ async function main() {
   const aurora = await prisma.program.findUniqueOrThrow({ where: { slug: "aurora-lending" } });
 
   for (const p of [coin, aurora]) {
+    // Local demo only: mark showcase programs ACTIVE with a clearly-labelled demo funding hash so the seeded
+    // UI has listings. Production activation must go through POST /api/programs/[id]/activate with a verified tx.
+    if (p.status !== "ACTIVE") {
+      await prisma.program.update({
+        where: { id: p.id },
+        data: { status: "ACTIVE", activatedAt: new Date(), fundingTxHash: "0x" + "de".repeat(32) },
+      });
+    }
     const existing = await prisma.report.count({ where: { programId: p.id } });
     if (existing > 0) {
       console.log("skip: reports already exist");
@@ -147,7 +155,7 @@ async function main() {
       txHash: "0x" + "22".repeat(32),
       status: "COMPLETED",
       items: {
-        create: [{ allocationId: alloc.id, recipientAddress: alloc.recipientAddress, amount: alloc.amount, status: "COMPLETED", txHash: "0x" + "22".repeat(32) }],
+        create: [{ allocationId: alloc.id, activeKey: alloc.id, legIndex: 0, recipientAddress: alloc.recipientAddress, amount: alloc.amount, status: "COMPLETED", txHash: "0x" + "22".repeat(32) }],
       },
     },
   });

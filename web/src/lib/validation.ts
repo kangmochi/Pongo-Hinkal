@@ -3,7 +3,10 @@ import { SEVERITIES, REPORT_PAYOUT_MODES, PAYOUT_MODES } from "./constants";
 
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/, "invalid EVM address");
 const tokenAddress = z.string().regex(/^0x[a-fA-F0-9]{40}$/, "invalid tokenAddress");
-const amount = z.string().regex(/^[1-9][0-9]{0,77}$/, "amount must be a positive integer string (wei/base unit)");
+const amount = z
+  .string()
+  .regex(/^[1-9][0-9]{0,77}$/, "amount must be a positive integer string (wei/base unit)")
+  .refine((v) => v.length <= 78 && BigInt(v) <= (1n << 256n) - 1n, "amount exceeds uint256 range");
 const txHash = z.string().regex(/^0x[a-fA-F0-9]{64}$/, "txHash must be 0x + 64 hex chars");
 
 /**
@@ -75,6 +78,7 @@ export const triageActionSchema = z
   })
   .superRefine((v, ctx) => {
     if (v.action === "EMBARGO" && !v.releaseAt) ctx.addIssue({ code: "custom", path: ["releaseAt"], message: "EMBARGO requires releaseAt (ISO datetime)" });
+    if (v.action === "EMBARGO" && !v.severity) ctx.addIssue({ code: "custom", path: ["severity"], message: "EMBARGO requires the final severity chosen by SECURITY_LEAD" });
     if (v.action === "EARLY_RELEASE" && (!v.reason || v.reason.trim().length < 5)) {
       ctx.addIssue({ code: "custom", path: ["reason"], message: "EARLY_RELEASE requires a reason (>= 5 chars)" });
     }
@@ -87,6 +91,8 @@ const allocationInput = z
     amount,
     recipientAddress: address.optional(),
     recipientInfoRaw: recipientInfoSchema.optional(),
+    /** EIP-191 signature by recipientAddress when it is neither the reporter nor the acting SECURITY_LEAD */
+    recipientSignature: z.string().regex(/^0x[a-fA-F0-9]{130}$/, "recipientSignature must be a 65-byte hex signature").optional(),
   })
   .strict();
 
@@ -102,3 +108,10 @@ export const createPayoutSchema = z.object({
 });
 
 export const auditSchema = z.object({ viewingKey: viewingKeySchema });
+
+export const resolveItemSchema = z.object({
+  itemId: z.string().min(1),
+  outcome: z.enum(["FAILED", "COMPLETED"]),
+  txHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/, "txHash must be 0x + 64 hex").optional(),
+  reason: z.string().min(5).max(500),
+});

@@ -19,9 +19,10 @@ const programs = [
     rewardTiersJson: JSON.stringify({ CRITICAL: (5000n * U).toString(), HIGH: (2000n * U).toString(), MEDIUM: (500n * U).toString(), LOW: (100n * U).toString() }),
     allocatedBudget: (25000n * U).toString(),
     tokenAddress: USDT,
-    status: "ACTIVE",
-    activatedAt: new Date(),
-    fundingTxHash: "0x" + "aa".repeat(32),
+    // Seeded programs start PENDING_FUNDING: no funding tx has been verified yet (audit F-07 retest).
+    // Local demos activate them explicitly in prisma/demo-data.ts; production requires a real activation.
+    status: "PENDING_FUNDING",
+    fundingTxHash: null as string | null,
   },
   {
     name: "Aurora Lending",
@@ -31,9 +32,8 @@ const programs = [
     rewardTiersJson: JSON.stringify({ CRITICAL: (10000n * U).toString(), HIGH: (4000n * U).toString(), MEDIUM: (1000n * U).toString(), LOW: (250n * U).toString() }),
     allocatedBudget: (40000n * U).toString(),
     tokenAddress: USDT,
-    status: "ACTIVE",
-    activatedAt: new Date(),
-    fundingTxHash: "0x" + "bb".repeat(32),
+    status: "PENDING_FUNDING",
+    fundingTxHash: null as string | null,
   },
 ];
 

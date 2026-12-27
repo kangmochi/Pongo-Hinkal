@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/auth";
 
 export async function GET(req: Request) {
   return handle(async () => {
+    enforceRateLimit(req, "programs:list", 120);
     const status = new URL(req.url).searchParams.get("status") ?? undefined;
     return NextResponse.json({ programs: await listPrograms({ status }) });
   });

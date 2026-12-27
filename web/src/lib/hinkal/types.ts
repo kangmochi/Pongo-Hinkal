@@ -1,3 +1,5 @@
+import type { FundingEvidence } from "../funding";
+
 // Adapter toggle via env: mock (default, no funds) | sdk (BNB mainnet, needs key)
 export type HinkalAdapterKind = "mock" | "sdk";
 
@@ -38,6 +40,8 @@ export interface HinkalAdapter {
   depositForOther(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }): Promise<{ txHash: string }>;
   /** Viewing key read-only: private balances only */
   readOnlyBalances(viewingKey: string, chainId: number): Promise<TokenBalance[]>;
-  /** On-chain receipt check used to confirm payouts (Mode B) and program funding txs */
+  /** On-chain receipt check used to confirm payouts (Mode A legs and Mode B) */
   getTransactionReceipt(txHash: string): Promise<ReceiptStatus>;
+  /** Evidence that a program activation funding tx really shielded funds from the owner wallet into Hinkal */
+  getFundingEvidence(txHash: string, expectedFrom: string): Promise<FundingEvidence>;
 }
