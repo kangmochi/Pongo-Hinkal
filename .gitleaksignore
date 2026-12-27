@@ -1,3 +1,8 @@
-# False positive: public BSC-USDT token contract address assigned to a variable in unit tests (historical commit on PR #2).
+# False positives: public BSC-USDT token contract address in unit test fixtures (historical commits on PR #2).
 5bd9342706cb2b7e11927532ab391a89f238fc10:web/test/domain.test.ts:generic-api-key:280
 5bd9342706cb2b7e11927532ab391a89f238fc10:web/test/domain.test.ts:generic-api-key:313
+9e8eea32f79ffe174269cb0d1332cfce0b4aa1e7:web/test/domain.test.ts:generic-api-key:280
+9e8eea32f79ffe174269cb0d1332cfce0b4aa1e7:web/test/domain.test.ts:generic-api-key:313
+156c615de80e80044f106af0700c79fff8f3a970:web/test/domain.test.ts:generic-api-key:39
+156c615de80e80044f106af0700c79fff8f3a970:web/test/domain.test.ts:generic-api-key:313
+e8b7940:web/test/domain.test.ts:generic-api-key:280

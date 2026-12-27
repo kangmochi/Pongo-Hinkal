@@ -12,6 +12,7 @@ import { classifyAudit } from "../src/lib/services";
 import { verifyApprovalChain, verifyAnchor } from "../src/lib/approval";
 import { enforceRateLimit } from "../src/lib/ratelimit";
 import { loginMessage } from "../src/lib/auth";
+import { DEFAULT_TOKEN } from "../src/lib/constants";
 
 const NOW = new Date("2026-12-27T00:00:00Z");
 const HOUR = 3600_000;
@@ -277,7 +278,7 @@ describe("auth message", () => {
 
 describe("funding evidence (round 3)", () => {
   const owner = "0x1111111111111111111111111111111111111111";
-  const assetAddr = "0x55d398326f99059fF775485246999027B3197955";
+  const assetAddr = DEFAULT_TOKEN;
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
   const req = { ownerWallet: owner, treasuryAddress: owner, tokenAddress: assetAddr, minAmount: (100n * U).toString(), chainId: 56, requiredConfirmations: 2 };
   const ev = {
@@ -310,7 +311,7 @@ describe("funding evidence (round 3)", () => {
 });
 
 describe("settlement receipt verification (round 3)", () => {
-  const assetAddr = "0x55d398326f99059fF775485246999027B3197955";
+  const assetAddr = DEFAULT_TOKEN;
   const treasury = "0x1111111111111111111111111111111111111111";
   const recipient = "0x2222222222222222222222222222222222222222";
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
