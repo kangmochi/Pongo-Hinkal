@@ -6,9 +6,18 @@ export type * from "./types";
 
 let cached: HinkalAdapter | null = null;
 
+export function isProductionMode(): boolean {
+  return process.env.PONGO_MODE === "production";
+}
+
 export function getAdapter(): HinkalAdapter {
   if (cached) return cached;
-  cached = process.env.HINKAL_ADAPTER === "sdk" ? new SdkHinkalAdapter() : new MockHinkalAdapter();
+  const kind = process.env.HINKAL_ADAPTER === "sdk" ? "sdk" : "mock";
+  // Production mode must never run the mock adapter (audit round 3). Demo/preview deployments stay on mock.
+  if (kind === "mock" && isProductionMode()) {
+    throw new Error("PONGO_MODE=production requires HINKAL_ADAPTER=sdk; mock adapter is refused in production");
+  }
+  cached = kind === "sdk" ? new SdkHinkalAdapter() : new MockHinkalAdapter();
   return cached;
 }
 

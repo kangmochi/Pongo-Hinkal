@@ -14,8 +14,8 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { ethers } from "ethers";
-import type { FundingEvidence } from "../funding";
-import { HINKAL_BSC_ADDRESSES } from "../funding";
+import type { FundingEvidence, TransferLog } from "../funding";
+import { HINKAL_BSC_ADDRESSES, NATIVE_TOKEN } from "../funding";
 import type { FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, TokenBalance } from "./types";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -37,12 +37,14 @@ export class SdkHinkalAdapter implements HinkalAdapter {
   readonly kind = "sdk" as const;
   private provider: ethers.JsonRpcProvider;
   private wallet: ethers.Wallet;
+  private chainIdNum: number;
   private hinkalPromise: Promise<any> | null = null;
 
   constructor() {
     const key = process.env.TREASURY_PRIVATE_KEY;
     if (!key) throw new Error("TREASURY_PRIVATE_KEY is required for HINKAL_ADAPTER=sdk");
     const chainId = Number(process.env.CHAIN_ID || 56);
+    this.chainIdNum = chainId;
     this.provider = new ethers.JsonRpcProvider(process.env.BNB_RPC_URL || "https://bsc-dataseed.bnbchain.org", chainId, {
       staticNetwork: true,
     });
@@ -121,40 +123,63 @@ export class SdkHinkalAdapter implements HinkalAdapter {
       .map((b: any) => ({ chainId, token: b.erc20Address as string, balance: String(b.balance) }));
   }
 
-  async getTransactionReceipt(txHash: string): Promise<ReceiptStatus> {
-    const receipt = await this.provider.getTransactionReceipt(txHash);
-    if (!receipt) return { found: false, success: false, confirmations: 0 };
-    const head = await this.provider.getBlockNumber();
-    return { found: true, success: receipt.status === 1, confirmations: Math.max(1, head - receipt.blockNumber + 1) };
+  private static TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+  private transfersOf(receipt: ethers.TransactionReceipt, txValue: bigint, to: string | null): TransferLog[] {
+    const out: TransferLog[] = [];
+    if (to && HINKAL_BSC_ADDRESSES.has(to.toLowerCase()) && txValue > 0n) {
+      out.push({ token: NATIVE_TOKEN, from: receipt.from, to, amount: txValue.toString() });
+    }
+    for (const log of receipt.logs) {
+      if (log.topics.length >= 3 && log.topics[0].toLowerCase() === SdkHinkalAdapter.TRANSFER_TOPIC) {
+        const from = "0x" + log.topics[1].slice(26);
+        const recipient = "0x" + log.topics[2].slice(26);
+        let amount = "0";
+        try { amount = BigInt(log.data).toString(); } catch { continue; }
+        out.push({ token: log.address, from, to: recipient, amount });
+      }
+    }
+    return out;
   }
 
-  async getFundingEvidence(txHash: string, _expectedFrom: string): Promise<FundingEvidence> {
-    const tx = await this.provider.getTransaction(txHash);
-    if (!tx) return { found: false, success: false, confirmations: 0, from: null, targetsHinkal: false, amount: null };
-    const receipt = await this.provider.getTransactionReceipt(txHash);
-    const head = await this.provider.getBlockNumber();
-    const confirmations = receipt ? Math.max(1, head - receipt.blockNumber + 1) : 0;
-    const success = !!receipt && receipt.status === 1;
-    const to = (tx.to ?? "").toLowerCase();
-    const hinkal = (a: string) => HINKAL_BSC_ADDRESSES.has(a.toLowerCase());
-    let targetsHinkal = hinkal(to);
-    let amount: string | null = null;
-    if (targetsHinkal && tx.value > 0n) amount = tx.value.toString();
-    // ERC-20 Transfer logs into a Hinkal contract: topic0 = Transfer, topic2 = recipient
-    const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-    if (receipt) {
-      let tokenSum = 0n;
-      for (const log of receipt.logs) {
-        if (log.topics.length >= 3 && log.topics[0].toLowerCase() === TRANSFER) {
-          const recipient = "0x" + log.topics[2].slice(26).toLowerCase();
-          if (hinkal(recipient)) {
-            targetsHinkal = true;
-            try { tokenSum += BigInt(log.data); } catch { /* non-standard log */ }
-          }
-        }
-      }
-      if (tokenSum > 0n) amount = (amount ? BigInt(amount) + tokenSum : tokenSum).toString();
-    }
-    return { found: true, success, confirmations, from: tx.from ?? null, targetsHinkal, amount };
+  async getTransactionReceipt(txHash: string): Promise<ReceiptStatus> {
+    const [receipt, tx, head] = await Promise.all([
+      this.provider.getTransactionReceipt(txHash),
+      this.provider.getTransaction(txHash),
+      this.provider.getBlockNumber(),
+    ]);
+    if (!receipt) return { found: false, success: false, confirmations: 0, from: tx?.from ?? null, to: tx?.to ?? null, transfers: [] };
+    const to = tx?.to ?? null;
+    return {
+      found: true,
+      success: receipt.status === 1,
+      confirmations: Math.max(1, head - receipt.blockNumber + 1),
+      from: receipt.from ?? null,
+      to,
+      transfers: receipt.status === 1 ? this.transfersOf(receipt, tx?.value ?? 0n, to) : [],
+    };
+  }
+
+  async getFundingEvidence(txHash: string, _req: { from: string; token: string; minAmount: string }): Promise<FundingEvidence> {
+    const [tx, receipt, head] = await Promise.all([
+      this.provider.getTransaction(txHash),
+      this.provider.getTransactionReceipt(txHash),
+      this.provider.getBlockNumber(),
+    ]);
+    if (!tx || !receipt) return { found: false, success: false, confirmations: 0, chainId: this.chainIdNum, from: null, to: null, transfers: [] };
+    const to = tx.to ?? null;
+    return {
+      found: true,
+      success: receipt.status === 1,
+      confirmations: Math.max(1, head - receipt.blockNumber + 1),
+      chainId: this.chainIdNum,
+      from: tx.from ?? null,
+      to,
+      transfers: receipt.status === 1 ? this.transfersOf(receipt, tx.value ?? 0n, to) : [],
+    };
+  }
+
+  getTreasuryAddress(): string | null {
+    return this.wallet.address.toLowerCase();
   }
 }

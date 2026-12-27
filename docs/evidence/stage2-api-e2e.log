@@ -43,16 +43,16 @@ PASS  RELEASE after releaseAt → READY
 PASS  split sum != tier → 409 ALLOCATION_SUM_MISMATCH
 PASS  duplicate split role → 409
 PASS  random triager address without signature → 403 ALLOCATION_PROOF_REQUIRED
-PASS  split rejected before proof
-PASS  80/20 Finder + Triager split saved (triager = acting lead wallet, self-approved)
+PASS  acting lead address without signature → 403 (no self-approved split)
+PASS  80/20 Finder + Triager split saved with signed recipient proof
 PASS  FINANCE cannot set allocations
 PASS  SECURITY_LEAD cannot execute payout
 PASS  SHIELDED report via Mode A → 409 MODE_MISMATCH
 PASS  PUBLIC report via Mode B → 409 MODE_MISMATCH
 PASS  Mode A payout: PENDING with 2 split items
 PASS  second payout while items are ACTIVE → 409 (idempotent guard)
-PASS  relayer 'completed' alone is NOT final: poll 4x → items SENT awaiting receipt confirmations
-PASS  poll 5x → receipt confirmations reached → COMPLETED
+PASS  after 3 polls legs sent, receipt conf 1/2 → SENT, not final
+PASS  poll 4x → matching receipt transfer + confirmations → COMPLETED
 PASS  report PAID only after all split items completed
 PASS  Mode B payout: PENDING with item SENT (tx hash only)
 PASS  Mode B report NOT PAID from tx hash alone
@@ -78,18 +78,22 @@ PASS  report created
 PASS  report embargoed
 PASS  report READY
 PASS  all-failed test payout created
-PASS  relayer leg failed → payout FAILED
-PASS  failed payout releases report (READY, payoutId cleared)
-PASS  retry after all-failed creates a fresh payout item
+PASS  relayer failed without on-chain proof → UNKNOWN/RECONCILING (activeKey kept)
+PASS  single staff resolution is only a proposal (status unchanged)
+PASS  same staff role cannot self-confirm resolution → 403 DUAL_CONTROL_REQUIRED
+PASS  second staff role confirms FAILED → payout FAILED
+PASS  confirmed failed payout releases report (READY, payoutId cleared)
+PASS  retry after confirmed failure creates a fresh payout item
 PASS  retry completes and report becomes PAID
 PASS  program partial created
 PASS  program partial activated
 PASS  report created
 PASS  report embargoed
 PASS  report READY
-PASS  partial test split saved (other=reporter, lead=acting lead)
+PASS  partial test split saved (reporter + signed triager)
 PASS  partial test payout created with 2 items
-PASS  one leg completed, one failed → PARTIAL
+PASS  completed leg settles on receipt, failed leg holds as UNKNOWN/RECONCILING
+PASS  dual-confirmed FAILED leg → payout PARTIAL
 PASS  PARTIAL report stays READY and payable for remaining leg
 PASS  retry plans only the FAILED allocation (277)
 PASS  split fully paid after retry → report PAID
@@ -101,10 +105,22 @@ PASS  report embargoed
 PASS  report READY
 PASS  ambiguous Mode B broadcast → item UNKNOWN, payout RECONCILING
 PASS  resolve requires staff session
-PASS  staff marks UNKNOWN leg FAILED → payout FAILED
+PASS  first staff resolution only proposes (item stays UNKNOWN)
+PASS  second staff role confirms UNKNOWN leg FAILED → payout FAILED
 PASS  resolved report released for retry
 PASS  retry after resolve sends again
-PASS  retried Mode B leg confirms after 2 receipt polls
+PASS  retried Mode B leg confirms after 2 receipt polls with matching transfer
+PASS  program multibatch created
+PASS  program multibatch activated
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  single Mode A payout links two reports (multi-report batch)
+PASS  both reports in the batch settle to PAID
+PASS  reusing a fundingTxHash for another program → 409
 PASS  reports list supports limit + nextCursor
 PASS  cursor returns the next page without overlap
 PASS  approval trail requires staff session
@@ -112,5 +128,5 @@ PASS  approval hash chain verifies + head hash exposed for anchoring
 PASS  GET /api/audit?viewingKey=... no longer exists (405)
 PASS  all-zero viewing key rejected
 PASS  mock audit returns FORMAT_VALID (never 'accepted/verified')
-E2E OK - 114 assertions passed
+E2E OK - 130 assertions passed
 API E2E passed on port 3100

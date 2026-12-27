@@ -180,7 +180,7 @@ export default function DashboardPage() {
     }
   };
 
-  const setAllocations = async (id: string, allocations: { role: string; amount: string; recipientAddress?: string; recipientInfoRaw?: string }[]) => {
+  const setAllocations = async (id: string, allocations: { role: string; amount: string; recipientAddress?: string; recipientInfoRaw?: string; recipientSignature?: string }[]) => {
     setBusy(true);
     try {
       await apiCall(`/api/reports/${id}/allocations`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ allocations }) });
@@ -591,7 +591,7 @@ function ReportDetail({
   sessionAddress?: string | null;
   busy: boolean;
   triage: (id: string, body: Record<string, unknown>) => void;
-  setAllocations: (id: string, allocations: { role: string; amount: string; recipientAddress?: string; recipientInfoRaw?: string }[]) => void;
+  setAllocations: (id: string, allocations: { role: string; amount: string; recipientAddress?: string; recipientInfoRaw?: string; recipientSignature?: string }[]) => void;
   programName?: string;
 }) {
   const [releaseAt, setReleaseAt] = useState(localDatetime(24 * 60));
@@ -616,15 +616,35 @@ function ReportDetail({
   const total = (report.allocations ?? []).reduce((a, x) => a + BigInt(x.amount), 0n);
   const canSplit = isLead && !report.payoutId && (st === "EMBARGOED" || st === "READY") && report.payoutMode === "PUBLIC_ROUTING" && report.allocations && report.allocations.length > 0;
 
-  const saveSplit = () => {
+  const saveSplit = async () => {
     if (!report.recipientAddress) return;
     const pct = BigInt(Math.max(0, Math.min(50, Math.floor(triagerPct))));
     const triAmt = (total * pct) / 100n;
     const finderAmt = total - triAmt;
-    const allocations: { role: string; amount: string; recipientAddress?: string }[] = [
+    const allocations: { role: string; amount: string; recipientAddress?: string; recipientSignature?: string }[] = [
       { role: "FINDER", amount: finderAmt.toString(), recipientAddress: report.recipientAddress },
     ];
-    if (triAmt > 0n) allocations.push({ role: "TRIAGER", amount: triAmt.toString(), recipientAddress: triagerAddr });
+    if (triAmt > 0n) {
+      const needsProof = !!report.reporterAddress && triagerAddr.toLowerCase() !== report.reporterAddress.toLowerCase();
+      if (needsProof) {
+        // Every non-reporter recipient (including the acting lead) must sign its own allocation.
+        const eth = (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
+        if (!eth) {
+          alert("Connect a wallet for the triager address to sign its allocation proof");
+          return;
+        }
+        const accounts = (await eth.request({ method: "eth_requestAccounts" })) as string[];
+        if (!accounts?.[0] || accounts[0].toLowerCase() !== triagerAddr.toLowerCase()) {
+          alert("Connected wallet must match the triager address to sign its allocation proof");
+          return;
+        }
+        const msg = ["Pongo payout recipient", `Entity: ${report.programId}`, `Recipient: ${triagerAddr.toLowerCase()}`, `Label: allocation:${report.id}:TRIAGER`].join("\n");
+        const sig = (await eth.request({ method: "personal_sign", params: [msg, accounts[0]] })) as string;
+        allocations.push({ role: "TRIAGER", amount: triAmt.toString(), recipientAddress: triagerAddr, recipientSignature: sig });
+      } else {
+        allocations.push({ role: "TRIAGER", amount: triAmt.toString(), recipientAddress: triagerAddr });
+      }
+    }
     setAllocations(report.id, allocations);
   };
 
@@ -687,8 +707,8 @@ function ReportDetail({
               </div>
               <p className="font-mono text-[10px] text-ink/65">
                 {triagerProofNeeded
-                  ? "This address is not your lead session wallet or the reporter; the API will require a signed recipient proof (recipientSignature)."
-                  : "Defaults to your SECURITY_LEAD session wallet (self-approved recipient)."}
+                  ? "This address is not the reporter; saving will ask that wallet (window.ethereum) to sign its allocation proof."
+                  : "Same as the reporter wallet; no extra signature needed."}
               </p>
               <button className="zbtn zbtn-sm" disabled={busy} onClick={saveSplit}>SAVE SPLIT ({triagerPct}% TRIAGER)</button>
             </div>

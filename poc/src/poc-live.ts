@@ -63,7 +63,7 @@ async function main() {
   const provider = new ethers.JsonRpcProvider(BNB_RPC, BNB_CHAIN_ID, { staticNetwork: true });
   const wallet = new ethers.Wallet(requireEnv("POC_PRIVATE_KEY"), provider);
   const second = requireEnv("POC_SECOND_ADDRESS");
-  const cfg = { useFileCache: true, cacheFilePath: ".hinkal-cache.json" };
+  const cfg = { useFileCache: false };
   const hinkal = await hinkalFromWallet(wallet as any, cfg);
   const out: Record<string, unknown> = { wallet: wallet.address, second, startedAt: new Date().toISOString() };
 
@@ -74,8 +74,7 @@ async function main() {
   // 0. researcher's private identity (can be any wallet: here derived from a random throwaway)
   const researcherWallet = ethers.Wallet.createRandom();
   const researcher = await hinkalFromWallet(researcherWallet.connect(provider) as any, {
-    useFileCache: true,
-    cacheFilePath: ".hinkal-cache-researcher.json",
+    useFileCache: false,
   });
   const researcherInfo = researcher.getRecipientInfo();
   log("researcher.recipientInfo.parts", researcherInfo.split(",").length);
@@ -123,8 +122,7 @@ async function main() {
   // never persist the raw viewing key: only a short fingerprint for correlation (audit F-08 retest)
   out.viewingKeyFingerprint = createHash("sha256").update(nullifyingKey).digest("hex").slice(0, 12);
   const ro = await hinkalReadOnlyFromKey(researcherWallet.connect(provider) as any, nullifyingKey, {
-    useFileCache: true,
-    cacheFilePath: ".hinkal-cache-ro.json",
+    useFileCache: false,
   });
   const bals = await ro.getTotalBalances([BNB_CHAIN_ID]);
   out.researcherPrivateBalance = (bals.get(BNB_CHAIN_ID) ?? [])
@@ -135,7 +133,13 @@ async function main() {
   const file = `poc-live-result-${Date.now()}.json`;
   fs.writeFileSync(file, JSON.stringify(out, null, 2));
   log("saved", file);
-  // step 4 failure must not exit 0: the run only succeeds when every leg succeeded (audit F-12 retest)
+  // failure guard: every Mode A leg must be completed and step 4 must have succeeded (audit round 3)
+  const psStatuses = ((out.privateSendStatus as { transactions?: { status: string }[] } | undefined)?.transactions ?? []).map((t) => t.status);
+  const modeAFailed = psStatuses.length === 0 || psStatuses.some((x) => x !== "completed");
+  if (modeAFailed) {
+    console.error("LIVE POC PARTIAL: Mode A legs did not all complete:", psStatuses.join(","));
+    process.exit(1);
+  }
   if (out.privateTransferError) {
     console.error("LIVE POC PARTIAL: step4 private_transfer failed, see", file);
     process.exit(1);

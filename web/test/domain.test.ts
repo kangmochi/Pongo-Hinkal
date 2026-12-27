@@ -7,7 +7,7 @@ import { createReportSchema, triageActionSchema, viewingKeySchema, recipientInfo
 import { MockHinkalAdapter } from "../src/lib/hinkal/mock";
 import { AppError } from "../src/lib/errors";
 import { parseUnitsStrict, UINT256_MAX } from "../src/lib/money";
-import { evaluateFundingEvidence } from "../src/lib/funding";
+import { evaluateFundingEvidence, evaluateSettlementReceipt, HINKAL_BSC_ADDRESSES, NATIVE_TOKEN } from "../src/lib/funding";
 import { classifyAudit } from "../src/lib/services";
 import { verifyApprovalChain, verifyAnchor } from "../src/lib/approval";
 import { enforceRateLimit } from "../src/lib/ratelimit";
@@ -275,20 +275,64 @@ describe("auth message", () => {
   });
 });
 
-describe("funding evidence (F-07)", () => {
+describe("funding evidence (round 3)", () => {
   const owner = "0x1111111111111111111111111111111111111111";
-  const ok = { found: true, success: true, confirmations: 3, from: owner, targetsHinkal: true, amount: "1000000000000000000" };
-  it("accepts verified Hinkal funding from the owner", () => {
-    expect(evaluateFundingEvidence(ok, owner, 2).ok).toBe(true);
+  const token = "0x55d398326f99059fF775485246999027B3197955";
+  const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
+  const req = { ownerWallet: owner, treasuryAddress: owner, tokenAddress: token, minAmount: (100n * U).toString(), chainId: 56, requiredConfirmations: 2 };
+  const ev = {
+    found: true,
+    success: true,
+    confirmations: 3,
+    chainId: 56,
+    from: owner,
+    to: hinkal,
+    transfers: [{ token, from: owner, to: hinkal, amount: (100n * U).toString() }],
+  };
+  it("accepts a full-budget shield in the right token from the treasury/owner wallet", () => {
+    expect(evaluateFundingEvidence(ev, req).ok).toBe(true);
   });
-  it("rejects wrong sender, non-Hinkal target, zero amount, low confirmations, reverted or missing tx", () => {
-    expect(evaluateFundingEvidence({ ...ok, from: "0x2222222222222222222222222222222222222222" }, owner, 2).ok).toBe(false);
-    expect(evaluateFundingEvidence({ ...ok, targetsHinkal: false }, owner, 2).ok).toBe(false);
-    expect(evaluateFundingEvidence({ ...ok, amount: "0" }, owner, 2).ok).toBe(false);
-    expect(evaluateFundingEvidence({ ...ok, amount: null }, owner, 2).ok).toBe(false);
-    expect(evaluateFundingEvidence({ ...ok, confirmations: 1 }, owner, 2).ok).toBe(false);
-    expect(evaluateFundingEvidence({ ...ok, success: false }, owner, 2).ok).toBe(false);
-    expect(evaluateFundingEvidence({ ...ok, found: false }, owner, 2).ok).toBe(false);
+  it("rejects wrong chain, wrong sender, wrong token, non-Hinkal target, insufficient amount, low confirmations, reverted, missing", () => {
+    expect(evaluateFundingEvidence({ ...ev, chainId: 1 }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ev, from: "0x2222222222222222222222222222222222222222" }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ev, transfers: [{ ...ev.transfers[0], token: "0x" + "11".repeat(20) }] }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ev, transfers: [{ ...ev.transfers[0], to: "0x" + "22".repeat(20) }] }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ev, transfers: [{ ...ev.transfers[0], amount: (99n * U).toString() }] }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ev, confirmations: 1 }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ev, success: false }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence({ ...ev, found: false }, req).ok).toBe(false);
+    expect(evaluateFundingEvidence(ev, { ...req, treasuryAddress: "0x3333333333333333333333333333333333333333" }).ok).toBe(false);
+  });
+  it("accepts multiple transfers that sum to the budget", () => {
+    const half = (50n * U).toString();
+    expect(evaluateFundingEvidence({ ...ev, transfers: [{ ...ev.transfers[0], amount: half }, { ...ev.transfers[0], amount: half }] }, req).ok).toBe(true);
+  });
+});
+
+describe("settlement receipt verification (round 3)", () => {
+  const token = "0x55d398326f99059fF775485246999027B3197955";
+  const treasury = "0x1111111111111111111111111111111111111111";
+  const recipient = "0x2222222222222222222222222222222222222222";
+  const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
+  const ctx = { tokenAddress: token, treasuryAddress: treasury, requiredConfirmations: 2 };
+  const item = { recipientAddress: recipient, amount: "500", recipientInfoRaw: null };
+  const receipt = { found: true, success: true, confirmations: 3, from: treasury, to: hinkal, transfers: [{ token, from: treasury, to: recipient, amount: "500" }] };
+  it("accepts a matching transfer to the intended recipient with enough confirmations", () => {
+    expect(evaluateSettlementReceipt(item, receipt, ctx).ok).toBe(true);
+  });
+  it("rejects wrong recipient, wrong token, wrong amount, low confirmations, reverted, missing, wrong sender", () => {
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], to: hinkal }] }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], token: NATIVE_TOKEN }] }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], amount: "501" }] }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, confirmations: 1 }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, success: false }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, found: false }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, from: "0x3333333333333333333333333333333333333333" }, ctx).ok).toBe(false);
+  });
+  it("shielded leg requires a matching transfer into a Hinkal contract", () => {
+    const shielded = { recipientAddress: null, amount: "777", recipientInfoRaw: INFO };
+    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token, from: treasury, to: hinkal, amount: "777" }] }, ctx).ok).toBe(true);
+    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token, from: treasury, to: recipient, amount: "777" }] }, ctx).ok).toBe(false);
   });
 });
 
@@ -332,8 +376,8 @@ describe("MockHinkalAdapter", () => {
     const hashes = st!.transactions.map((t) => t.txHash);
     expect(hashes[0]).toBeTruthy();
     expect(hashes[0]).not.toBe(hashes[1]);
-    const ev = await a.getFundingEvidence("0x" + "ab".repeat(32), "0x1111111111111111111111111111111111111111");
-    expect(evaluateFundingEvidence(ev, "0x1111111111111111111111111111111111111111", 2).ok).toBe(true);
-    expect((await a.getFundingEvidence("0x1234", "0x1111111111111111111111111111111111111111")).found).toBe(false);
+    const ev = await a.getFundingEvidence("0x" + "ab".repeat(32), { from: "0x1111111111111111111111111111111111111111", token: program.tokenAddress, minAmount: "100" });
+    expect(evaluateFundingEvidence(ev, { ownerWallet: "0x1111111111111111111111111111111111111111", treasuryAddress: null, tokenAddress: program.tokenAddress, minAmount: "100", chainId: 56, requiredConfirmations: 2 }).ok).toBe(true);
+    expect((await a.getFundingEvidence("0x1234", { from: "0x1111111111111111111111111111111111111111", token: program.tokenAddress, minAmount: "100" })).found).toBe(false);
   });
 });

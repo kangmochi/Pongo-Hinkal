@@ -1,4 +1,4 @@
-import type { FundingEvidence } from "../funding";
+import type { FundingEvidence, TransferLog } from "../funding";
 
 // Adapter toggle via env: mock (default, no funds) | sdk (BNB mainnet, needs key)
 export type HinkalAdapterKind = "mock" | "sdk";
@@ -18,7 +18,16 @@ export type SendStatusValue =
 export type SendStatusItem = { status: SendStatusValue; scheduledTime: string; txHash: string | null };
 export type SendStatus = { scheduleId: string; chainId: number; transactions: SendStatusItem[] };
 
-export type ReceiptStatus = { found: boolean; success: boolean; confirmations: number };
+export type ReceiptStatus = {
+  found: boolean;
+  success: boolean;
+  confirmations: number;
+  from: string | null;
+  to: string | null;
+  transfers: TransferLog[];
+};
+
+export type FundingRequest = { from: string; token: string; minAmount: string };
 
 export interface HinkalAdapter {
   readonly kind: HinkalAdapterKind;
@@ -43,5 +52,7 @@ export interface HinkalAdapter {
   /** On-chain receipt check used to confirm payouts (Mode A legs and Mode B) */
   getTransactionReceipt(txHash: string): Promise<ReceiptStatus>;
   /** Evidence that a program activation funding tx really shielded funds from the owner wallet into Hinkal */
-  getFundingEvidence(txHash: string, expectedFrom: string): Promise<FundingEvidence>;
+  getFundingEvidence(txHash: string, req: FundingRequest): Promise<FundingEvidence>;
+  /** Payout signer address (SDK) or null when the adapter has no real treasury (mock) */
+  getTreasuryAddress(): string | null;
 }

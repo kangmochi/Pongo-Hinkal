@@ -18,6 +18,10 @@ function chainHash(prevHash: string | null, e: { entityId: string; actorRole: st
 }
 
 async function main() {
+  // Never run the demo seeder against production data (it activates showcase programs with a demo hash).
+  if ((process.env.PONGO_MODE === "production" || process.env.VERCEL) && process.env.ALLOW_DEMO_SEED !== "1") {
+    throw new Error("demo-data.ts refuses to run in production/Vercel; set ALLOW_DEMO_SEED=1 only for an intentional showcase deployment");
+  }
   const coin = await prisma.program.findUniqueOrThrow({ where: { slug: "coinswap-dex" } });
   const aurora = await prisma.program.findUniqueOrThrow({ where: { slug: "aurora-lending" } });
 
@@ -25,9 +29,11 @@ async function main() {
     // Local demo only: mark showcase programs ACTIVE with a clearly-labelled demo funding hash so the seeded
     // UI has listings. Production activation must go through POST /api/programs/[id]/activate with a verified tx.
     if (p.status !== "ACTIVE") {
+      // unique demo funding hash per program (Program.fundingTxHash is unique)
+      const demoHash = "0x" + createHash("sha256").update(`demo-funding:${p.slug}`).digest("hex");
       await prisma.program.update({
         where: { id: p.id },
-        data: { status: "ACTIVE", activatedAt: new Date(), fundingTxHash: "0x" + "de".repeat(32) },
+        data: { status: "ACTIVE", activatedAt: new Date(), fundingTxHash: demoHash },
       });
     }
     const existing = await prisma.report.count({ where: { programId: p.id } });

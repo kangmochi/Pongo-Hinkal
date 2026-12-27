@@ -10,6 +10,9 @@ const schema = z.object({ role: z.enum(["SECURITY_LEAD", "FINANCE"]) });
 export async function POST(req: Request) {
   return handle(async () => {
     enforceRateLimit(req, "auth:demo", 20);
+    if (process.env.PONGO_MODE === "production") {
+      return NextResponse.json({ error: "demo login is disabled in production mode", code: "DEMO_DISABLED" }, { status: 403 });
+    }
     const { role } = await parseBody(req, schema);
     const res = await demoLogin(role);
     return NextResponse.json({ address: res.address, role: res.role, expiresAt: res.expiresAt, token: res.token }, { headers: { "set-cookie": sessionCookie(res.token) } });

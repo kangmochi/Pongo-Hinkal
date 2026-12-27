@@ -124,6 +124,7 @@ export function privatePayout(p: any) {
   return {
     ...publicPayout(p),
     scheduleId: p.scheduleId ?? null,
+    dispatchState: p.dispatchState ?? "PENDING",
     txCompletionTime: p.txCompletionTime ?? null,
     items: (p.items ?? []).map((i: any) => ({
       id: i.id,

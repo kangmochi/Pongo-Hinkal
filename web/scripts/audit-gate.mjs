@@ -1,11 +1,11 @@
-// Dependency audit gate.
-// Fails on any critical advisory, and on any high advisory that is NOT in the explicit,
-// documented allowlist below. Allowlisted items are Prisma CLI/config build-time tooling
-// advisory (effect ReDoS / deepmerge stack exhaustion) with no runtime request path; they
-// stay tracked in docs/STAGE4-RETEST-FIXES.md until Prisma 8 (major) is adopted.
+// Dependency audit gate (fail-closed).
+// Fails on: unparseable output, npm audit error, any critical advisory, or any high advisory
+// whose package AND advisory set is not explicitly allowlisted below. Allowlisted advisories are
+// Prisma CLI/config build-time tooling only (effect ReDoS, deepmerge-ts stack exhaustion) with no
+// runtime request path; tracked in docs/STAGE4-RETEST-FIXES.md for the Prisma 8 upgrade.
 import { execFileSync } from "node:child_process";
 
-const ALLOWED_HIGH = new Set(["prisma", "@prisma/config", "effect", "deepmerge-ts"]);
+const ALLOWED_HIGH_PACKAGES = new Set(["prisma", "@prisma/config", "effect", "deepmerge-ts"]);
 let raw = "";
 try {
   raw = execFileSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -19,13 +19,27 @@ try {
   console.error("audit-gate: could not parse npm audit output");
   process.exit(1);
 }
-const vulns = data.vulnerabilities ?? {};
+if (data.error || typeof data.vulnerabilities !== "object" || data.vulnerabilities === null) {
+  console.error("audit-gate: npm audit returned an error or no vulnerabilities map", data.error ?? "");
+  process.exit(1);
+}
+const vulns = data.vulnerabilities;
 const critical = [];
 const blockedHigh = [];
 const allowedHigh = [];
 for (const [name, v] of Object.entries(vulns)) {
-  if (v.severity === "critical") critical.push(name);
-  else if (v.severity === "high") (ALLOWED_HIGH.has(name) ? allowedHigh : blockedHigh).push(name);
+  if (v.severity === "critical") {
+    critical.push(name);
+    continue;
+  }
+  if (v.severity !== "high") continue;
+  // high is allowed only when the package is allowlisted AND every high advisory source in its `via` list is also allowlisted by package
+  const viaAdvisories = (v.via ?? []).filter((x) => typeof x === "object");
+  const viaPackages = (v.via ?? []).filter((x) => typeof x === "string");
+  const allViaAllowlisted = viaPackages.every((p) => ALLOWED_HIGH_PACKAGES.has(p));
+  const onlyHighAdvisories = viaAdvisories.every((a) => ALLOWED_HIGH_PACKAGES.has(name));
+  if (ALLOWED_HIGH_PACKAGES.has(name) && allViaAllowlisted && onlyHighAdvisories) allowedHigh.push(name);
+  else blockedHigh.push(name);
 }
 console.log(`audit-gate: critical=${critical.length} blockedHigh=${blockedHigh.length} allowedHigh=${allowedHigh.length} (${allowedHigh.join(", ") || "none"})`);
 if (critical.length || blockedHigh.length) {

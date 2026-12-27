@@ -23,7 +23,7 @@ model Program {
   tokenAddress     String
   chainId          Int      @default(56)
   status           String   @default("PENDING_FUNDING") // PENDING_FUNDING | ACTIVE | PAUSED | CLOSED
-  fundingTxHash    String?
+  fundingTxHash    String?  @unique
   activatedAt      DateTime?
   createdAt        DateTime @default(now())
   reports          Report[]
@@ -42,7 +42,9 @@ model Report {
   recipientInfoRaw String?
   status           String   @default("SUBMITTED")
   releaseAt        DateTime?
-  payoutId         String?  @unique
+  payoutId         String?
+
+  @@index([payoutId])
   createdAt        DateTime @default(now())
   allocations      RewardAllocation[]
 }
@@ -72,6 +74,8 @@ model Payout {
   scheduleId        String?
   txHash            String?
   status            String   @default("CREATED")
+  // durable dispatch state: PENDING (intent stored) -> ATTEMPTED (adapter call started) -> DISPATCHED (hash stored)
+  dispatchState     String   @default("PENDING")
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   items             PayoutItem[]
@@ -108,6 +112,21 @@ model ApprovalLog {
   timestamp    DateTime @default(now())
   prevHash     String?  @unique
   hash         String   @unique
+}
+
+model PayoutResolution {
+  id                 String   @id @default(cuid())
+  payoutItemId       String   @unique
+  outcome            String
+  txHash             String?
+  reason             String
+  proposedByAddress  String
+  proposedByRole     String
+  confirmedByAddress String?
+  confirmedByRole    String?
+  status             String   @default("PENDING")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 model AuthNonce {
