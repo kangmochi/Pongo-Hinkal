@@ -127,9 +127,8 @@ export class SdkHinkalAdapter implements HinkalAdapter {
 
   private transfersOf(receipt: ethers.TransactionReceipt, txValue: bigint, to: string | null): TransferLog[] {
     const out: TransferLog[] = [];
-    if (to && HINKAL_BSC_ADDRESSES.has(to.toLowerCase()) && txValue > 0n) {
-      out.push({ token: NATIVE_TOKEN, from: receipt.from, to, amount: txValue.toString(), logIndex: -1 });
-    }
+    // Native value transfers are NOT indexed as settlement/funding evidence: only real token Transfer logs count.
+    void txValue;
     for (const log of receipt.logs) {
       if (log.topics.length >= 3 && log.topics[0].toLowerCase() === SdkHinkalAdapter.TRANSFER_TOPIC) {
         const from = "0x" + log.topics[1].slice(26);
@@ -148,12 +147,13 @@ export class SdkHinkalAdapter implements HinkalAdapter {
       this.provider.getTransaction(txHash),
       this.provider.getBlockNumber(),
     ]);
-    if (!receipt) return { found: false, success: false, confirmations: 0, from: tx?.from ?? null, to: tx?.to ?? null, transfers: [] };
+    if (!receipt) return { found: false, success: false, confirmations: 0, chainId: this.chainIdNum, from: tx?.from ?? null, to: tx?.to ?? null, transfers: [] };
     const to = tx?.to ?? null;
     return {
       found: true,
       success: receipt.status === 1,
       confirmations: Math.max(1, head - receipt.blockNumber + 1),
+      chainId: this.chainIdNum,
       from: receipt.from ?? null,
       to,
       transfers: receipt.status === 1 ? this.transfersOf(receipt, tx?.value ?? 0n, to) : [],

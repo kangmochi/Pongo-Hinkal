@@ -317,9 +317,9 @@ describe("settlement receipt verification (round 3)", () => {
   const treasury = "0x1111111111111111111111111111111111111111";
   const recipient = "0x2222222222222222222222222222222222222222";
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
-  const ctx = { tokenAddress: assetAddr, treasuryAddress: treasury, requiredConfirmations: 2 };
+  const ctx = { tokenAddress: assetAddr, treasuryAddress: treasury, requiredConfirmations: 2, chainId: 56 };
   const item = { recipientAddress: recipient, amount: "500", recipientInfoRaw: null };
-  const receipt = { found: true, success: true, confirmations: 3, from: treasury, to: hinkal, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "500", logIndex: 0 }] };
+  const receipt = { found: true, success: true, confirmations: 3, chainId: 56, from: treasury, to: hinkal, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "500", logIndex: 0 }] };
   it("accepts a matching transfer to the intended recipient with enough confirmations", () => {
     expect(evaluateSettlementReceipt(item, receipt, ctx).ok).toBe(true);
   });

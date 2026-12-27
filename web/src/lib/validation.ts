@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SEVERITIES, REPORT_PAYOUT_MODES, PAYOUT_MODES } from "./constants";
 
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/, "invalid EVM address");
-const tokenAddress = z.string().regex(/^0x[a-fA-F0-9]{40}$/, "invalid tokenAddress");
+const tokenAddress = z.string().regex(/^0x[a-fA-F0-9]{40}$/, "invalid token address").refine((v) => !/^0x0{40}$/.test(v), "native zero address is not a supported payout token");
 const amount = z
   .string()
   .regex(/^[1-9][0-9]{0,77}$/, "amount must be a positive integer string (wei/base unit)")

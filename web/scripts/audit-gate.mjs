@@ -8,6 +8,8 @@ import { execFileSync } from "node:child_process";
 const ALLOWED_HIGH_PACKAGES = new Set(["prisma", "@prisma/config", "effect", "deepmerge-ts"]);
 // Advisory IDs explicitly accepted (package -> allowed advisory URLs). A NEW high advisory on an allowlisted package still fails.
 const ALLOWED_ADVISORIES = {
+  prisma: new Set(),
+  "@prisma/config": new Set(),
   effect: new Set(["https://github.com/advisories/GHSA-7589-6fvf-x4pw"]),
   "deepmerge-ts": new Set(["https://github.com/advisories/GHSA-m2x4-4p6v-9x3v"]),
 };
@@ -43,7 +45,8 @@ for (const [name, v] of Object.entries(vulns)) {
   const viaPackages = (v.via ?? []).filter((x) => typeof x === "string");
   const allViaAllowlisted = viaPackages.every((p) => ALLOWED_HIGH_PACKAGES.has(p));
   const allowedForPkg = ALLOWED_ADVISORIES[name];
-  const onlyHighAdvisories = viaAdvisories.length === 0 || (!!allowedForPkg && viaAdvisories.every((a) => allowedForPkg.has(a.url)));
+  // Every direct advisory URL must be explicitly listed; an empty allowlist means no new advisory is accepted.
+  const onlyHighAdvisories = !!allowedForPkg && viaAdvisories.every((a) => allowedForPkg.has(a.url));
   if (ALLOWED_HIGH_PACKAGES.has(name) && allViaAllowlisted && onlyHighAdvisories) allowedHigh.push(name);
   else blockedHigh.push(name);
 }

@@ -1,11 +1,3 @@
- 1596643npm notice run pongo-web@0.1.0 npx
-npm notice run 'prisma' db push --skip-generate
-npm notice run pongo-web@0.1.0 npx
-npm notice run 'tsx' prisma/seed.ts
-npm notice run pongo-web@0.1.0 npx
-npm notice run 'tsx' prisma/demo-data.ts
-npm notice run pongo-web@0.1.0 npx
-npm notice run 'tsx' scripts/e2e-api.ts
 PASS  health: mock adapter
 PASS  mutating route without session → 401
 PASS  forged bearer token rejected
@@ -52,6 +44,7 @@ PASS  split sum != tier → 409 ALLOCATION_SUM_MISMATCH
 PASS  duplicate split role → 409
 PASS  random triager address without signature → 403 ALLOCATION_PROOF_REQUIRED
 PASS  acting lead address without signature → 403 (no self-approved split)
+PASS  signature signed for 40 but amount changed to 39 → 403 (amount is bound to signature)
 PASS  80/20 Finder + Triager split saved with signed recipient proof
 PASS  FINANCE cannot set allocations
 PASS  SECURITY_LEAD cannot execute payout
@@ -109,9 +102,30 @@ PASS  report embargoed
 PASS  report READY
 PASS  ambiguous Mode B broadcast → item UNKNOWN, payout RECONCILING
 PASS  resolve requires staff session
-PASS  hashless UNKNOWN cannot be proposed FAILED without proof tx → 400
-PASS  proposal citing an unknown tx stays a proposal; item remains UNKNOWN
+PASS  hashless UNKNOWN has no leg-bound proof → 409 HASH_NOT_BOUND, permanently quarantined
+PASS  substituting another tx hash is rejected; item remains UNKNOWN
 PASS  hashless UNKNOWN keeps allocation locked; retry → 409 NOTHING_TO_PAY
+PASS  program reorg created
+PASS  program reorg activated
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  reorg test payout completes first (2 confirmations)
+PASS  report PAID before reorg
+PASS  receipt disappears (reorg) → COMPLETED reopens to UNKNOWN/RECONCILING, report back to READY
+PASS  reopened item keeps its bound txHash
+PASS  resolution with a different tx hash than the bound leg hash → 409 HASH_MISMATCH
+PASS  proposal on bound hash is only a proposal
+PASS  missing receipt is NOT proof of non-settlement → FAILED rejected
+PASS  reorg-opened leg keeps retry locked
+PASS  program latesuccess created
+PASS  program latesuccess activated
+PASS  report created
+PASS  report embargoed
+PASS  report READY
+PASS  late-success leg first appears as final reverted → FAILED
+PASS  same tx later succeeds (late success) → FAILED reopens to UNKNOWN/RECONCILING
+PASS  late-success leg blocks retry before broadcast (synchronous recheck + ACTIVE state)
 PASS  program multibatch created
 PASS  program multibatch activated
 PASS  report created
@@ -130,5 +144,5 @@ PASS  approval hash chain verifies + head hash exposed for anchoring
 PASS  GET /api/audit?viewingKey=... no longer exists (405)
 PASS  all-zero viewing key rejected
 PASS  mock audit returns FORMAT_VALID (never 'accepted/verified')
-E2E OK - 124 assertions passed
+E2E OK - 146 assertions passed
 API E2E passed on port 3100

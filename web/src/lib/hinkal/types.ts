@@ -22,6 +22,7 @@ export type ReceiptStatus = {
   found: boolean;
   success: boolean;
   confirmations: number;
+  chainId: number | null;
   from: string | null;
   to: string | null;
   transfers: TransferLog[];

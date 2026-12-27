@@ -12,15 +12,10 @@ import { isStaff, type SessionInfo } from "./auth";
 import { publicProgram, publicReport, privateReport, publicPayout, privatePayout } from "./dto";
 import { BNB_CHAIN_ID, DEFAULT_TOKEN, type Role } from "./constants";
 
-export function parseConfirmationsRequired(raw: string | undefined): number {
-  const v = (raw ?? "2").trim();
-  if (!/^[0-9]+$/.test(v)) throw new Error(`Invalid CONFIRMATIONS_REQUIRED=${JSON.stringify(raw)}: must be a positive integer`);
-  const n = Number(v);
-  if (!Number.isSafeInteger(n) || n < 1 || n > 64) throw new Error(`Invalid CONFIRMATIONS_REQUIRED=${JSON.stringify(raw)}: must be between 1 and 64`);
-  return n;
-}
+import { parseConfirmationsRequired } from "./env";
+export { parseConfirmationsRequired };
 function confirmationsRequired(): number {
-  return parseConfirmationsRequired(process.env.CONFIRMATIONS_REQUIRED);
+  return parseConfirmationsRequired();
 }
 function isPostgres(): boolean {
   const url = process.env.DATABASE_URL ?? "";
@@ -470,6 +465,29 @@ async function finalizeReports(tx: Prisma.TransactionClient, reportIds: string[]
 
 // ---------- Payouts ----------
 
+async function recheckFailedItemsForReports(reportIds: string[]): Promise<void> {
+  const adapter = getAdapter();
+  const need = confirmationsRequired();
+  const reports = await prisma.report.findMany({ where: { id: { in: reportIds } }, include: { allocations: { include: { payoutItems: true } } } });
+  for (const r of reports) {
+    const failedItems = r.allocations.flatMap((a) => a.payoutItems).filter((i) => i.status === "FAILED" && i.txHash);
+    for (const item of failedItems) {
+      const payout = await prisma.payout.findUnique({ where: { id: item.payoutId }, select: { tokenAddress: true, chainId: true } });
+      if (!payout) continue;
+      const receipt = await adapter.getTransactionReceipt(item.txHash as string);
+      const ev = evaluateSettlementReceipt(item, receipt, { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need, chainId: payout.chainId });
+      if (receipt.found && receipt.success && ev.ok) {
+        try {
+          await prisma.payoutItem.updateMany({ where: { id: item.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: item.allocationId } });
+        } catch (e) {
+          if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")) throw e;
+        }
+        await prisma.payout.updateMany({ where: { id: item.payoutId, status: { in: ["FAILED", "PARTIAL", "COMPLETED"] } }, data: { status: "RECONCILING" } });
+      }
+    }
+  }
+}
+
 function isRetryableTxError(e: unknown): boolean {
   if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === "P2034" || e.code === "P2028")) return true;
   const msg = (e as Error)?.message ?? "";
@@ -487,6 +505,10 @@ export async function createPayout(
   if (session.role !== "FINANCE") throw forbidden("ROLE_NOT_ALLOWED", "payout is FINANCE-only");
   const completion = input.txCompletionTime ? new Date(input.txCompletionTime) : undefined;
   if (completion && completion.getTime() <= Date.now()) throw badRequest("COMPLETION_IN_PAST", "txCompletionTime must be in the future");
+
+  // Synchronous retry guard: re-verify every FAILED item of the requested reports against the chain before planning.
+  // A leg whose reverted tx now succeeds (late success / reorg) is reopened to UNKNOWN and blocks the retry.
+  await recheckFailedItemsForReports(input.reportIds);
 
   let payoutId: string | null = null;
   let attempt = 0;
@@ -652,8 +674,14 @@ async function markDispatchUnknown(payoutId: string, session: SessionInfo, messa
 
 /** Conditional per-item transition: applies only if the item is still in the expected status. */
 async function transitionItem(itemId: string, expected: string, data: Prisma.PayoutItemUpdateManyMutationInput): Promise<boolean> {
-  const res = await prisma.payoutItem.updateMany({ where: { id: itemId, status: expected }, data });
-  return res.count === 1;
+  try {
+    const res = await prisma.payoutItem.updateMany({ where: { id: itemId, status: expected }, data });
+    return res.count === 1;
+  } catch (e) {
+    // composite unique (settlementChainId, txHash, settlementLogIndex): another item already claimed this settlement
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return false;
+    throw e;
+  }
 }
 
 type LegVerdict = { status: string; logIndex?: number };
@@ -662,14 +690,15 @@ async function classifyReceipt(
   adapter: ReturnType<typeof getAdapter>,
   item: { id: string; txHash: string | null; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null },
   txHash: string,
-  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number },
+  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number },
 ): Promise<LegVerdict> {
   const r = await adapter.getTransactionReceipt(txHash);
   const ev = evaluateSettlementReceipt(item, r, ctx);
   if (ev.ok) {
     // A settlement log (txHash + logIndex) can complete at most ONE payout item.
+    // Claim check against ALL items (FAILED history included) on the same chain; the DB composite unique enforces the race.
     const claimed = await prisma.payoutItem.findFirst({
-      where: { txHash, settlementLogIndex: ev.logIndex ?? 0, id: { not: item.id }, status: { not: "FAILED" } },
+      where: { settlementChainId: ctx.chainId, txHash, settlementLogIndex: ev.logIndex ?? 0, id: { not: item.id } },
       select: { id: true },
     });
     if (claimed) return { status: "UNKNOWN" };
@@ -690,7 +719,7 @@ async function recheckTerminalPayout(
   session: SessionInfo,
 ) {
   const adapter = getAdapter();
-  const ctx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: confirmationsRequired() };
+  const ctx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: confirmationsRequired(), chainId: 56 };
   let changed = false;
   let doubleRisk = false;
   for (const item of payout.items) {
@@ -754,7 +783,7 @@ export async function pollPayout(id: string, session: SessionInfo) {
 
   const adapter = getAdapter();
   const need = confirmationsRequired();
-  const settlementCtx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need };
+  const settlementCtx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need, chainId: payout.chainId };
   let tracker: { status: string; items: unknown } | undefined;
 
   if (payout.mode === "PRIVATE_SEND_BATCH" && payout.scheduleId) {
@@ -785,7 +814,7 @@ export async function pollPayout(id: string, session: SessionInfo) {
       await transitionItem(item.id, item.status, {
         status: next.status,
         ...(txHash ? { txHash } : {}),
-        ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex } : {}),
+        ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
         ...(next.status === "FAILED" ? { activeKey: null } : {}),
       });
     }
@@ -797,7 +826,7 @@ export async function pollPayout(id: string, session: SessionInfo) {
       if (next.status === item.status) continue;
       await transitionItem(item.id, item.status, {
         status: next.status,
-        ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex } : {}),
+        ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
         ...(next.status === "FAILED" ? { activeKey: null } : {}),
       });
       tracker = { status: next.status === "COMPLETED" ? "completed" : next.status === "FAILED" ? "failed" : "pending", items: [item.txHash] };
@@ -840,20 +869,18 @@ export async function resolvePayoutItem(
     const item = payout.items.find((i) => i.id === input.itemId);
     if (!item) throw notFound("ITEM_NOT_FOUND", `payout item ${input.itemId} not found`);
     if (item.status !== "UNKNOWN") throw conflict("BAD_STATUS", `item status is ${item.status}; only UNKNOWN items can be resolved`);
+    // A hashless ambiguous broadcast can never be resolved: there is no leg-bound proof, so it stays quarantined forever.
+    if (!item.txHash) throw conflict("HASH_NOT_BOUND", "this leg has no tx hash bound at dispatch; it cannot be resolved or retried and stays quarantined");
     if (input.txHash && !TX_RE.test(input.txHash)) throw badRequest("BAD_TX_HASH", "txHash must be 0x + 64 hex");
+    if (input.txHash && input.txHash.toLowerCase() !== item.txHash.toLowerCase()) {
+      throw conflict("HASH_MISMATCH", "resolution txHash differs from the tx hash bound to this leg; substituting another transaction is not allowed");
+    }
+    const boundHash = item.txHash;
 
     const existing = await tx.payoutResolution.findUnique({ where: { payoutItemId: item.id } });
     if (!existing) {
-      if (!input.txHash) throw badRequest("PROOF_TX_REQUIRED", "resolution needs the on-chain txHash that proves the outcome (reverted tx for FAILED, settled tx for COMPLETED)");
       await tx.payoutResolution.create({
-        data: {
-          payoutItemId: item.id,
-          outcome: input.outcome,
-          txHash: input.txHash,
-          reason: input.reason,
-          proposedByAddress: session.address.toLowerCase(),
-          proposedByRole: session.role,
-        },
+        data: { payoutItemId: item.id, outcome: input.outcome, txHash: boundHash, reason: input.reason, proposedByAddress: session.address.toLowerCase(), proposedByRole: session.role },
       });
       await appendApproval(tx, { entityId: payoutId, actorRole: session.role, actorAddress: session.address, action: `ITEM_RESOLUTION_PROPOSED ${input.outcome}: ${input.reason}` });
       return privatePayout(await tx.payout.findUniqueOrThrow({ where: { id: payoutId }, include: { items: true } }));
@@ -863,27 +890,37 @@ export async function resolvePayoutItem(
       throw forbidden("DUAL_CONTROL_REQUIRED", "a second staff member with the other role must confirm this resolution");
     }
     if (existing.outcome !== input.outcome) throw conflict("RESOLUTION_MISMATCH", `proposal is ${existing.outcome}, confirmation is ${input.outcome}`);
-    const txHash = existing.txHash ?? item.txHash;
-    if (!txHash) throw badRequest("PROOF_TX_REQUIRED", "no txHash recorded on the proposal");
-    const r = await adapter.getTransactionReceipt(txHash);
-    const ev = evaluateSettlementReceipt(item, r, { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need });
+
+    const receipt = await adapter.getTransactionReceipt(boundHash);
+    const ctx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need, chainId: payout.chainId };
+    const ev = evaluateSettlementReceipt(item, receipt, ctx);
     if (input.outcome === "COMPLETED") {
       if (!ev.ok) throw conflict("RECEIPT_NOT_VERIFIED", ev.reason ?? "receipt does not prove settlement");
+      // Settlement identity claim must be unique across ALL items on this chain (including FAILED history).
+      const claimed = await tx.payoutItem.findFirst({
+        where: { settlementChainId: payout.chainId, txHash: boundHash, settlementLogIndex: ev.logIndex ?? 0, id: { not: item.id } },
+        select: { id: true },
+      });
+      if (claimed) throw conflict("SETTLEMENT_ALREADY_CLAIMED", "this settlement log already completed another payout item");
     } else {
-      // FAILED requires positive proof of non-settlement: a reverted tx, never "not found" or "mismatch" or "pending".
-      if (!(r.found && !r.success && ev.verdict === "REVERTED")) {
-        throw conflict("UNPROVEN_NON_SETTLEMENT", `cannot mark FAILED without a reverted receipt for the leg tx (verdict: ${ev.verdict})`);
-      }
-      const treasury = adapter.getTreasuryAddress();
-      if (treasury && (!r.from || r.from.toLowerCase() !== treasury.toLowerCase())) {
-        throw conflict("UNPROVEN_NON_SETTLEMENT", "reverted tx was not sent by the configured treasury wallet");
+      if (!(ev.verdict === "REVERTED")) {
+        throw conflict("UNPROVEN_NON_SETTLEMENT", `cannot mark FAILED without a final reverted receipt for the leg-bound tx (verdict: ${ev.verdict})`);
       }
     }
-    const res = await tx.payoutItem.updateMany({
-      where: { id: item.id, status: "UNKNOWN" },
-      data: { status: input.outcome, ...(input.outcome === "FAILED" ? { activeKey: null } : {}), txHash, ...(ev.ok ? { settlementLogIndex: ev.logIndex ?? 0 } : {}) },
-    });
-    if (res.count !== 1) throw conflict("CONCURRENT_UPDATE", "item changed concurrently");
+    try {
+      const res = await tx.payoutItem.updateMany({
+        where: { id: item.id, status: "UNKNOWN" },
+        data: {
+          status: input.outcome,
+          ...(input.outcome === "FAILED" ? { activeKey: null } : {}),
+          ...(ev.ok ? { settlementLogIndex: ev.logIndex ?? 0, settlementChainId: payout.chainId } : {}),
+        },
+      });
+      if (res.count !== 1) throw conflict("CONCURRENT_UPDATE", "item changed concurrently");
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw conflict("SETTLEMENT_ALREADY_CLAIMED", "this settlement log already completed another payout item");
+      throw e;
+    }
     await tx.payoutResolution.update({
       where: { payoutItemId: item.id },
       data: { status: "CONFIRMED", confirmedByAddress: session.address.toLowerCase(), confirmedByRole: session.role },
@@ -971,7 +1008,8 @@ export async function auditVerify(viewingKey: string, chainId = BNB_CHAIN_ID) {
     balances = await adapter.readOnlyBalances(viewingKey, chainId);
     readOk = true;
   } catch (e) {
-    error = (e as Error).message;
+    console.error("[audit] adapter read failed:", (e as Error).message);
+    error = "adapter error: viewing key could not be verified";
   }
   const nonZero = balances.filter((b) => BigInt(b.balance || 0) > 0n).length;
   const c = classifyAudit({ adapterKind: adapter.kind, readOk, nonZeroBalances: nonZero });

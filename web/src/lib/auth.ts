@@ -123,7 +123,8 @@ export async function verifyLogin(address: string, nonce: string, signature: str
 
 /** Demo sign-in exists ONLY when PONGO_DEMO_MODE=1 (explicit opt-in for local demos/tests). */
 export async function demoLogin(roleRaw: string) {
-  if (process.env.PONGO_DEMO_MODE !== "1") throw forbidden("DEMO_DISABLED", "demo sign-in is disabled");
+  const { isDemoEnabled } = await import("./env");
+  if (!isDemoEnabled()) throw forbidden("DEMO_DISABLED", "demo sign-in is disabled");
   if (roleRaw !== "SECURITY_LEAD" && roleRaw !== "FINANCE") throw forbidden("BAD_DEMO_ROLE", "demo role must be SECURITY_LEAD or FINANCE");
   const address = roleRaw === "FINANCE" ? DEMO_FINANCE : DEMO_LEAD;
   const { token, expiresAt } = await createSession(address, roleRaw);
@@ -152,6 +153,11 @@ export async function sessionFromRequest(req: Request): Promise<SessionInfo | nu
   // Revalidate role against the current allowlist on every request (revoked staff lose access immediately).
   // Demo sessions (explicit PONGO_DEMO_MODE opt-in) are exempt because their addresses are synthetic.
   const isDemoAddr = s.address === DEMO_LEAD || s.address === DEMO_FINANCE;
+  if (isDemoAddr) {
+    // Demo sessions are only honoured while demo mode is still explicitly enabled.
+    const { isDemoEnabled } = await import("./env");
+    if (!isDemoEnabled()) return null;
+  }
   const current = roleForAddress(s.address);
   if (!isDemoAddr && current !== s.role) {
     if (current === "USER") return null;

@@ -54,7 +54,7 @@ export class MockHinkalAdapter implements HinkalAdapter {
     );
     const scheduleId = "mock-" + randomUUID();
     const failLegs = args.amounts.map((amount) => {
-      if (!/77$|88$/.test(amount)) return false;
+      if (!/66$|77$|88$/.test(amount)) return false;
       const key = `modea:${amount}`;
       if (this.failedOnce.has(key)) return false; // first schedule fails these legs; retry succeeds
       this.failedOnce.add(key);
@@ -122,14 +122,15 @@ export class MockHinkalAdapter implements HinkalAdapter {
 
   async getTransactionReceipt(txHash: string): Promise<ReceiptStatus> {
     const t = this.txs.get(txHash);
-    if (!t) return { found: false, success: false, confirmations: 0, from: null, to: null, transfers: [] };
+    if (!t) return { found: false, success: false, confirmations: 0, chainId: 56, from: null, to: null, transfers: [] };
     t.polls += 1;
-    if (t.reorgAfter && t.polls > t.reorgAfter) return { found: false, success: false, confirmations: 0, from: null, to: null, transfers: [] };
+    if (t.reorgAfter && t.polls > t.reorgAfter) return { found: false, success: false, confirmations: 0, chainId: 56, from: null, to: null, transfers: [] };
     const success = t.revert ? (t.lateSuccessPolls ? t.polls > t.lateSuccessPolls : false) : true;
     return {
       found: true,
       success,
       confirmations: t.polls,
+      chainId: 56,
       from: t.from,
       to: t.to,
       transfers: success ? [{ token: t.token, from: t.from, to: t.to, amount: t.amount, logIndex: 0 }] : [],

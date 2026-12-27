@@ -91,3 +91,21 @@ Verification round 3 (local, mock, SQLite): tsc web+poc clean, vitest 32/32, nex
 | 22. POC live evidence gaps | Requires POC_RESEARCHER_PRIVATE_KEY (controlled wallet), shield balance must appear (else exit 1), researcher viewing-key read must return a private balance, Mode A all legs completed required. Live SDK receipt compatibility stays UNVERIFIED until Stage 5. | poc typecheck in CI; mainnet run remains NO-GO. |
 
 Residual (explicit): SDK live receipt/log compatibility for Mode A/B1/B2 is UNVERIFIED without mainnet; Neon migration + PostgreSQL snapshot retest are owner steps; rate limiting stays per-instance; Stage 5 requires separate explicit approval.
+
+## Round 5 (audit of PR #2 head 3524bb2)
+
+- FAILED is possible only from a FINAL reverted receipt (chain, treasury sender and confirmations checked BEFORE the reverted verdict; reverted with insufficient confirmations is PENDING, not FAILED). Hashless ambiguous legs are permanently quarantined: resolve returns 409 HASH_NOT_BOUND (no proof exists), so activeKey never clears and retry stays locked.
+- Manual resolution is bound to the immutable tx hash stored on the item at dispatch: any different hash -> 409 HASH_MISMATCH; tx hash is never overwritten; FAILED requires final reverted receipt on that bound hash; COMPLETED requires verified matching receipt.
+- Unique settlement is enforced by the database: PayoutItem gains settlementChainId + composite unique (settlementChainId, txHash, settlementLogIndex); both automatic poll and manual resolver claim the same key inside a transaction and map P2002 to rejection; claim history includes FAILED items.
+- Retry is guarded synchronously: createPayout rechecks every FAILED item of the requested reports against the chain before planning; late success/reorg reopens the leg to UNKNOWN and blocks the retry (409 NOTHING_TO_PAY).
+- Reorg and late-success are now tested in E2E (amount hooks 99 reorg, 66 late success), plus HASH_MISMATCH, UNPROVEN_NON_SETTLEMENT, hashless quarantine, tampered allocation amount.
+- Native zero-address token is rejected by validation and the SDK no longer synthesizes native transfer evidence; only real ERC-20 Transfer logs count. Deposit-event/recipientInfo/mainnet compatibility remain UNVERIFIED until Stage 5.
+- Mode/demo config centralized in src/lib/env.ts (trimmed parse; production rejects mock, demo flag, non-56 chain, file DB); SDK path validates PONGO_MODE too; demo sessions are honoured only while demo mode is still enabled.
+- New migration web/prisma/sql/20261228_round4.sql adds settlementChainId, dedupes existing settlement claims, creates the composite unique index (round 3 file left as shipped).
+- POC live now snapshots ERC-20 balances before Mode A, asserts the recipient delta >= leg amount, and requires researcher private USDT >= Mode B amount. CI job names no longer hardcode assertion counts.
+- audit-gate: allowlist is advisory-URL based per package with explicit empty sets for prisma/@prisma/config (a new high advisory on those packages fails).
+- auditVerify no longer returns raw SDK error text to callers.
+
+Local verification: tsc web+poc clean, vitest 33/33, build clean, E2E 146/146, UI smoke 17/17, audit-gate OK.
+
+Residual / owner side: Neon round-3 + round-4 SQL execution and PostgreSQL snapshot retest; live SDK Mode A/B1/B2 receipt/log/sender compatibility and real reorg; relayer provides no immutable leg id (mapping still uses stored legIndex, never array fallback); rate limit per-instance; CSP still allows unsafe-inline; Dependency review needs repo Dependency graph enabled; Stage 5 stays NO-GO pending explicit approval.

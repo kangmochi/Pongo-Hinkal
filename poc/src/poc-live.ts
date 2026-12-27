@@ -23,6 +23,7 @@ import { ethers } from "ethers";
 import { createHash } from "node:crypto";
 import { hinkalFromWallet, hinkalReadOnlyFromKey, BNB_CHAIN_ID, BNB_RPC, TOKENS, assertBudget, DEFAULTS, defaultFeeHaircutUsd } from "./sdk.js";
 
+const ERC20_ABI = ["function balanceOf(address) view returns (uint256)"] as const;
 const SHIELD_USD = 1; // step 1
 const MODE_A_TOTAL_USD = 1; // step 2 (0.5 + 0.5)
 const MODE_B_USD = 0.5; // steps 3 & 4
@@ -96,8 +97,10 @@ async function main() {
   // 2. Mode A - private_send batch (2 recipients)
   log("step2 private_send batch", `${MODE_A_TOTAL_USD} USDT -> 2 recipients`);
   const amountEach = ethers.parseUnits(String(MODE_A_TOTAL_USD / 2), 18);
+  const usdt = new ethers.Contract(TOKENS.USDT, ERC20_ABI, provider);
+  const secondBefore: bigint = await usdt.balanceOf(second);
+  const treasuryBefore: bigint = await usdt.balanceOf(wallet.address);
   const ps = await hinkal.depositAndWithdraw(BNB_CHAIN_ID, TOKENS.USDT, [amountEach, amountEach], [second, wallet.address]);
-  const secondBefore = await provider.getBalance(second).catch(() => 0n);
   out.privateSend = { depositTxHash: ps.depositTxHash, scheduleId: ps.scheduleId };
   log("step2 result", out.privateSend);
   out.privateSendStatus = await pollStatus(hinkal, ps.scheduleId);
@@ -147,12 +150,18 @@ async function main() {
     console.error("LIVE POC PARTIAL: step4 private_transfer failed, see", file);
     process.exit(1);
   }
-  const researcherPriv = (out.researcherPrivateBalance as { balance: string }[] | undefined) ?? [];
-  if (researcherPriv.length === 0) {
-    console.error("LIVE POC PARTIAL: researcher viewing-key read returned no private balance");
+  const secondAfter: bigint = await usdt.balanceOf(second);
+  if (secondAfter - secondBefore < amountEach) {
+    console.error(`LIVE POC PARTIAL: recipient balance delta ${secondAfter - secondBefore} < expected ${amountEach}`);
     process.exit(1);
   }
-  void secondBefore;
+  const researcherPriv = (out.researcherPrivateBalance as { token?: string; balance: string }[] | undefined) ?? [];
+  const usdtPriv = researcherPriv.find((b) => (b.token ?? "").toLowerCase() === TOKENS.USDT.toLowerCase());
+  if (!usdtPriv || BigInt(usdtPriv.balance) < ethers.parseUnits(String(MODE_B_USD), 18)) {
+    console.error("LIVE POC PARTIAL: researcher private USDT balance missing or below expected");
+    process.exit(1);
+  }
+  void treasuryBefore;
   process.exit(0);
 }
 

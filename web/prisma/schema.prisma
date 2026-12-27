@@ -98,12 +98,14 @@ model PayoutItem {
   txHash           String?
   // unique settlement identity: (txHash, settlementLogIndex) can complete at most one item
   settlementLogIndex Int?
+  settlementChainId Int?
   resolution       PayoutResolution?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@index([allocationId])
   @@index([payoutId])
+  @@unique([settlementChainId, txHash, settlementLogIndex])
 }
 
 model ApprovalLog {

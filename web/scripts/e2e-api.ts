@@ -155,6 +155,8 @@ async function main() {
   ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (160n * U).toString(), recipientAddress: rHighFull.recipientAddress }, { role: "TRIAGER", amount: (40n * U).toString(), recipientAddress: lead.address }] }, leadS.token)).json.code === "ALLOCATION_PROOF_REQUIRED", "acting lead address without signature → 403 (no self-approved split)");
   const splitMsg = ["Pongo payout recipient", `Entity: ${programId}`, `Recipient: ${lead.address.toLowerCase()}`, `Label: allocation:${rHigh.id}:TRIAGER:${(40n * U).toString()}`].join("\n");
   const splitSig = await lead.signMessage(splitMsg);
+  const tampered = await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (161n * U).toString(), recipientAddress: rHighFull.recipientAddress }, { role: "TRIAGER", amount: (39n * U).toString(), recipientAddress: lead.address, recipientSignature: splitSig }] }, leadS.token);
+  ok(tampered.status === 403 && tampered.json.code === "ALLOCATION_PROOF_INVALID", "signature signed for 40 but amount changed to 39 → 403 (amount is bound to signature)", tampered.json);
   const split = await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (160n * U).toString(), recipientAddress: rHighFull.recipientAddress }, { role: "TRIAGER", amount: (40n * U).toString(), recipientAddress: lead.address, recipientSignature: splitSig }] }, leadS.token);
   ok(split.status === 200 && split.json.allocations.length === 2, "80/20 Finder + Triager split saved with signed recipient proof", split.json);
   ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (200n * U).toString(), recipientAddress: ADDR(4242) }] }, finS.token)).status === 403, "FINANCE cannot set allocations");
@@ -279,11 +281,43 @@ async function main() {
   const uItem = payU.json.payout.items[0].id;
   ok((await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", reason: "user confirmed no broadcast" })).status === 401, "resolve requires staff session");
   const resNoProof = await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", reason: "no broadcast happened" }, finS.token);
-  ok(resNoProof.status === 400 && resNoProof.json.code === "PROOF_TX_REQUIRED", "hashless UNKNOWN cannot be proposed FAILED without proof tx → 400", resNoProof.json);
-  const resBadProof = await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", txHash: "0x" + "ee".repeat(32), reason: "not found tx" }, finS.token);
-  ok(resBadProof.status === 200 && resBadProof.json.payout.status === "RECONCILING" && resBadProof.json.payout.items[0].status === "UNKNOWN", "proposal citing an unknown tx stays a proposal; item remains UNKNOWN", resBadProof.json);
+  ok(resNoProof.status === 409 && resNoProof.json.code === "HASH_NOT_BOUND", "hashless UNKNOWN has no leg-bound proof → 409 HASH_NOT_BOUND, permanently quarantined", resNoProof.json);
+  const resOtherHash = await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", txHash: "0x" + "ee".repeat(32), reason: "other reverted tx" }, finS.token);
+  ok(resOtherHash.status === 409 && resOtherHash.json.code === "HASH_NOT_BOUND", "substituting another tx hash is rejected; item remains UNKNOWN", resOtherHash.json);
   const uRetry = await api("POST", "/api/payouts", { programId: progU, reportIds: [u1], mode: "DEPOSIT_FOR_OTHER" }, finS.token);
   ok(uRetry.status === 409 && uRetry.json.code === "NOTHING_TO_PAY", "hashless UNKNOWN keeps allocation locked; retry → 409 NOTHING_TO_PAY", uRetry.json);
+
+  // ---------- round 4: reorg reopens COMPLETED, late success reopens FAILED, manual FAILED needs final reverted receipt on the bound tx ----------
+  const progR = await mkProgram("reorg", { LOW: "999" }, "999");
+  const r1 = await mkReady(progR, otherS.token, { severity: "LOW", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
+  const payR = await api("POST", "/api/payouts", { programId: progR, reportIds: [r1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
+  let rPoll: any;
+  for (let i = 0; i < 4; i++) rPoll = await api("POST", `/api/payouts/${pPayId(payR)}/poll`, undefined, finS.token);
+  ok(rPoll.json.payout.status === "COMPLETED", "reorg test payout completes first (2 confirmations)", rPoll.json);
+  const rReportPaid = await api("GET", `/api/reports/${r1}`, undefined, leadS.token);
+  ok(rReportPaid.json.report.status === "PAID", "report PAID before reorg", rReportPaid.json.report);
+  rPoll = await api("POST", `/api/payouts/${pPayId(payR)}/poll`, undefined, finS.token);
+  ok(rPoll.json.payout.status === "RECONCILING" && (await api("GET", `/api/reports/${r1}`, undefined, leadS.token)).json.report.status === "READY", "receipt disappears (reorg) → COMPLETED reopens to UNKNOWN/RECONCILING, report back to READY", rPoll.json);
+  const rItem = rPoll.json.payout.items[0];
+  ok(rItem.status === "UNKNOWN" && !!rItem.txHash, "reopened item keeps its bound txHash", rItem);
+  const rOther = await api("POST", `/api/payouts/${pPayId(payR)}/resolve`, { itemId: rItem.id, outcome: "FAILED", txHash: "0x" + "dd".repeat(32), reason: "other tx" }, finS.token);
+  ok(rOther.status === 409 && rOther.json.code === "HASH_MISMATCH", "resolution with a different tx hash than the bound leg hash → 409 HASH_MISMATCH", rOther.json);
+  const rPropose = await api("POST", `/api/payouts/${pPayId(payR)}/resolve`, { itemId: rItem.id, outcome: "FAILED", reason: "missing receipt after reorg" }, finS.token);
+  ok(rPropose.status === 200 && rPropose.json.payout.status === "RECONCILING", "proposal on bound hash is only a proposal", rPropose.json);
+  const rConfirm = await api("POST", `/api/payouts/${pPayId(payR)}/resolve`, { itemId: rItem.id, outcome: "FAILED", reason: "lead cannot confirm without proof" }, leadS.token);
+  ok(rConfirm.status === 409 && rConfirm.json.code === "UNPROVEN_NON_SETTLEMENT", "missing receipt is NOT proof of non-settlement → FAILED rejected", rConfirm.json);
+  ok((await api("POST", "/api/payouts", { programId: progR, reportIds: [r1], mode: "PRIVATE_SEND_BATCH" }, finS.token)).json.code === "NOTHING_TO_PAY", "reorg-opened leg keeps retry locked");
+
+  const progL = await mkProgram("latesuccess", { LOW: "666" }, "666");
+  const l1 = await mkReady(progL, otherS.token, { severity: "LOW", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
+  const payL = await api("POST", "/api/payouts", { programId: progL, reportIds: [l1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
+  let lPoll: any;
+  for (let i = 0; i < 2; i++) lPoll = await api("POST", `/api/payouts/${pPayId(payL)}/poll`, undefined, finS.token);
+  ok(lPoll.json.payout.status === "FAILED", "late-success leg first appears as final reverted → FAILED", lPoll.json);
+  lPoll = await api("POST", `/api/payouts/${pPayId(payL)}/poll`, undefined, finS.token);
+  ok(lPoll.json.payout.status === "RECONCILING" && lPoll.json.payout.items[0].status === "UNKNOWN", "same tx later succeeds (late success) → FAILED reopens to UNKNOWN/RECONCILING", lPoll.json);
+  const lRetry = await api("POST", "/api/payouts", { programId: progL, reportIds: [l1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
+  ok(lRetry.status === 409 && lRetry.json.code === "NOTHING_TO_PAY", "late-success leg blocks retry before broadcast (synchronous recheck + ACTIVE state)", lRetry.json);
 
   // ---------- round 3: one batch payout links many reports (Report.payoutId not unique) + duplicate funding hash ----------
   const progM = await mkProgram("multibatch", { HIGH: (200n * U).toString() }, (400n * U).toString());

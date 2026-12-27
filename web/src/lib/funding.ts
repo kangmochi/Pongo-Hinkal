@@ -74,6 +74,7 @@ export type SettlementReceipt = {
   found: boolean;
   success: boolean;
   confirmations: number;
+  chainId: number | null;
   from: string | null;
   to: string | null;
   transfers: TransferLog[];
@@ -83,12 +84,19 @@ export type SettlementVerdict = "SETTLED" | "PENDING" | "REVERTED" | "MISMATCH" 
 export function evaluateSettlementReceipt(
   item: SettlementItem,
   receipt: SettlementReceipt,
-  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number },
+  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number },
 ): { ok: boolean; verdict: SettlementVerdict; reason?: string; logIndex?: number } {
-  if (!receipt.found) return { ok: false, verdict: "NOT_FOUND", pending: true, reason: "receipt not found yet" } as any;
-  if (!receipt.success) return { ok: false, verdict: "REVERTED", reason: "transaction reverted" };
+  if (!receipt.found) return { ok: false, verdict: "NOT_FOUND", reason: "receipt not found yet" };
+  // Chain, sender and finality are checked BEFORE reverted/settled verdicts (a reverted receipt also needs finality).
+  if (receipt.chainId !== null && receipt.chainId !== ctx.chainId) return { ok: false, verdict: "MISMATCH", reason: "receipt chain does not match payout chain" };
   if (ctx.treasuryAddress && (!receipt.from || receipt.from.toLowerCase() !== ctx.treasuryAddress.toLowerCase())) {
     return { ok: false, verdict: "MISMATCH", reason: "settlement transaction sender is not the configured treasury wallet" };
+  }
+  if (!receipt.success) {
+    if (receipt.confirmations < ctx.requiredConfirmations) {
+      return { ok: false, verdict: "PENDING", reason: `reverted tx has only ${receipt.confirmations} confirmations (not final)` };
+    }
+    return { ok: false, verdict: "REVERTED", reason: "transaction reverted with final confirmations" };
   }
   if (receipt.confirmations < ctx.requiredConfirmations) return { ok: false, verdict: "PENDING", reason: `only ${receipt.confirmations} confirmations` };
   const token = ctx.tokenAddress.toLowerCase();
