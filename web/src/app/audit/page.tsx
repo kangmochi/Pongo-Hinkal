@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { KeyIcon, ShieldLockIcon } from "@/components/Doodles";
 import { apiCall, fmtUnits, timeAgo } from "@/components/ui";
+import { CornerBrackets, Crosshair, MonoBadge, SectionRail } from "@/components/HudPrimitives";
 
 type AuditResult = {
   state: "FORMAT_VALID" | "INITIALIZED" | "BALANCES_VERIFIED";
@@ -62,124 +62,141 @@ export default function AuditPage() {
 
   return (
     <div>
-      <section className="px-4 sm:px-6 pt-6 pb-8 border-b-[2.5px] border-ink">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-[640px]">
-            <p className="font-mono text-[11px] font-bold tracking-[0.15em] uppercase text-ink/60">Selective disclosure</p>
-            <h1 className="font-display text-3xl sm:text-5xl mt-1 leading-none">
-              Viewing key <span className="hl">verifier</span>
-            </h1>
-            <p className="mt-3 text-[15px] leading-relaxed">
-              For tax or internal audit, share a <b>viewing key</b> (Hinkal nullifying key) - never your private key.
-              A read-only session can read private balances but <b>cannot spend</b> funds. The key is sent in the POST body, never in a URL.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <KeyIcon size={44} />
-            <span className="stamp stamp-coral rotate-[-6deg]!">READ-ONLY · CANNOT SPEND</span>
-          </div>
-        </div>
-
-        <div className="zcard p-4 sm:p-5 mt-6 max-w-[820px]">
-          <label>
-            <span className="zlabel">Viewing key (nullifying key, 0x + 64 hex)</span>
-            <input className="zinput font-mono text-[13px]" value={key} onChange={(e) => setKey(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />
-          </label>
-          <div className="flex flex-wrap items-center gap-2 mt-3">
-            <button className="zbtn zbtn-lime" onClick={verify} disabled={busy}>{busy ? "VERIFYING…" : "VERIFY READ-ONLY ▸"}</button>
-            <span className="font-mono text-[11px] text-ink/65">from hinkal.getNullifyingKey() in the owner&apos;s wallet session</span>
-          </div>
-          {err && <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-coral/30 mt-3">✕ {err}</p>}
-        </div>
-      </section>
-
-      {result && (
-        <section className="px-4 sm:px-6 py-7 grid gap-5">
-          <div className="flex flex-wrap items-center gap-2">
-            {verified ? (
-              <span className="pill pill-ready">BALANCES VERIFIED</span>
-            ) : result.state === "INITIALIZED" ? (
-              <span className="pill pill-medium">INITIALIZED - NO BALANCE PROOF YET</span>
-            ) : (
-              <span className="pill pill-triaging">FORMAT VALID - NOT CRYPTOGRAPHICALLY VERIFIED</span>
-            )}
-            <span className={`pill ${result.adapter === "sdk" ? "pill-ready" : "pill-mock"}`}>ADAPTER · {result.adapter.toUpperCase()}</span>
-            <span className="pill pill-low">CHAIN {result.chainId}</span>
-            {result.note && <span className="text-[12px] text-ink/70">{result.note}</span>}
-          </div>
-
-          <div className="zcard p-4">
-            <div className="flex items-center gap-2 mb-3">
-              <ShieldLockIcon size={26} />
-              <h2 className="font-display text-xl">Private balances</h2>
-            </div>
-            {result.error && <p className="text-sm text-coral font-bold mb-2">⚠ {result.error}</p>}
-            {!verified ? (
-              <p className="text-sm text-ink/70">
-                {result.state === "INITIALIZED"
-                  ? "The read-only session initialised, but no non-zero private balance was found, so ownership of funds is not proven yet."
-                  : result.adapter === "mock"
-                    ? "Mock adapter cannot verify a viewing key cryptographically; only the key format was checked. Balances are shown once HINKAL_ADAPTER=sdk."
-                    : "The key format is valid but the read-only session could not be initialised, so no balances are claimed."}
+      <SectionRail index="01" total="02" label="SELECTIVE DISCLOSURE" />
+      <div className="mx-auto max-w-[1200px] border-x border-[#ebeafa]/[0.08]">
+        <section className="px-5 sm:px-8 pt-10 pb-10 border-b border-[#ebeafa]/[0.08]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-[660px]">
+              <MonoBadge>READ-ONLY AUDIT · CANNOT SPEND</MonoBadge>
+              <h1 className="mt-4 text-3xl sm:text-5xl font-medium leading-[1.08] tracking-[-0.02em] text-hero-grad">
+                Viewing key <span className="text-ai-grad">verifier</span>
+              </h1>
+              <p className="mt-4 text-[15px] font-light leading-relaxed text-[#ededf8]/65">
+                For tax or internal audit, share a <span className="font-normal text-[#ededf8]">viewing key</span> (Hinkal nullifying key) — never your private key.
+                A read-only session can inspect private balances but <span className="font-normal text-[#ededf8]">cannot spend</span> funds. The key is sent in the POST body, never in a URL.
               </p>
-            ) : result.privateBalances.length === 0 ? (
-              <p className="text-sm text-ink/70">No non-zero private balances for this key on this chain.</p>
-            ) : (
-              <table className="ztable">
-                <thead>
-                  <tr>
-                    <th>Token</th>
-                    <th>Private balance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.privateBalances.map((b) => (
-                    <tr key={b.token}>
-                      <td className="font-mono text-[11px] break-all">{b.token}</td>
-                      <td className="font-mono font-bold">{fmtUnits(b.balance, 18, 4)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+            </div>
+            <span className="pill pill-critical">READ-ONLY · NO SPEND ACCESS</span>
           </div>
 
-          <div className="zcard p-4 overflow-hidden">
-            <h2 className="font-display text-xl mb-3">Public payout ledger</h2>
-            {result.publicPayoutLedger.length === 0 ? (
-              <p className="text-sm text-ink/70">No COMPLETED payouts on this chain yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="ztable min-w-[620px]">
+          <div className="bracket-box hud-card p-5 sm:p-6 mt-8 max-w-[820px]">
+            <CornerBrackets />
+            <label>
+              <span className="hlabel">Viewing key (nullifying key, 0x + 64 hex)</span>
+              <input
+                className="hinput font-mono text-[13px]"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                placeholder="0x…"
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-3 mt-4">
+              <button className="hbtn hbtn-primary" onClick={verify} disabled={busy}>
+                {busy ? "VERIFYING…" : "VERIFY READ-ONLY ▸"}
+              </button>
+              <span className="font-mono text-[11px] text-[#ededf8]/50">
+                from hinkal.getNullifyingKey() in the owner&apos;s wallet session
+              </span>
+            </div>
+            {err && <p className="font-mono text-xs border border-[#ff2e58]/50 bg-[#ff2e58]/10 px-3 py-2 text-[#ff8aa1] mt-3.5">✕ {err}</p>}
+          </div>
+        </section>
+
+        {result && (
+          <section className="relative px-5 sm:px-8 py-8 grid gap-6">
+            <Crosshair className="absolute -left-[5px] -top-[5px]" />
+            <Crosshair className="absolute -right-[5px] -top-[5px]" />
+
+            <div className="flex flex-wrap items-center gap-2">
+              {verified ? (
+                <span className="pill pill-ready">BALANCES VERIFIED</span>
+              ) : result.state === "INITIALIZED" ? (
+                <span className="pill pill-medium">INITIALIZED - NO BALANCE PROOF YET</span>
+              ) : (
+                <span className="pill pill-triaging">FORMAT VALID - NOT CRYPTOGRAPHICALLY VERIFIED</span>
+              )}
+              <span className={`pill ${result.adapter === "sdk" ? "pill-ready" : "pill-mock"}`}>ADAPTER · {result.adapter.toUpperCase()}</span>
+              <span className="pill pill-low">CHAIN {result.chainId}</span>
+              {result.note && <span className="text-[12px] font-light text-[#ededf8]/60">{result.note}</span>}
+            </div>
+
+            <div className="bracket-box hud-card p-5">
+              <CornerBrackets />
+              <div className="flex items-center gap-2.5 mb-3">
+                <span className="h-2 w-2 rounded-full bg-[#9eb7f8] shadow-[0_0_8px_#9eb7f8]" />
+                <h2 className="text-lg font-medium text-[#ededf8]">Private balances</h2>
+              </div>
+              {result.error && <p className="font-mono text-xs text-[#ff8aa1] mb-2">⚠ {result.error}</p>}
+              {!verified ? (
+                <p className="text-sm font-light text-[#ededf8]/62 leading-relaxed">
+                  {result.state === "INITIALIZED"
+                    ? "The read-only session initialised, but no non-zero private balance was found, so ownership of funds is not proven yet."
+                    : result.adapter === "mock"
+                      ? "Mock adapter cannot verify a viewing key cryptographically; only the key format was checked. Balances are shown once HINKAL_ADAPTER=sdk."
+                      : "The key format is valid but the read-only session could not be initialised, so no balances are claimed."}
+                </p>
+              ) : result.privateBalances.length === 0 ? (
+                <p className="text-sm font-light text-[#ededf8]/60">No non-zero private balances for this key on this chain.</p>
+              ) : (
+                <table className="htable">
                   <thead>
                     <tr>
-                      <th>Payout</th>
-                      <th>Mode</th>
-                      <th>Amount</th>
-                      <th>Tx</th>
-                      <th>When</th>
+                      <th>Token</th>
+                      <th>Private balance</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {result.publicPayoutLedger.map((p) => (
-                      <tr key={p.id}>
-                        <td className="font-mono text-[11px] font-bold">#{p.id.slice(-6).toUpperCase()}</td>
-                        <td className="font-mono text-[11px]">{p.mode.replaceAll("_", " ")}</td>
-                        <td className="font-mono text-[12px] font-bold whitespace-nowrap">{fmtUnits(p.totalAmount, 18, 2)} USDT</td>
-                        <td className="font-mono text-[10px] break-all max-w-[200px]">{p.txHash ?? p.depositTxHash ?? "-"}</td>
-                        <td className="font-mono text-[11px] text-ink/60 whitespace-nowrap">{timeAgo(p.createdAt)}</td>
+                    {result.privateBalances.map((b) => (
+                      <tr key={b.token}>
+                        <td className="font-mono text-[11px] break-all text-[#ededf8]/75">{b.token}</td>
+                        <td className="font-mono font-medium text-[#00ffd5]">{fmtUnits(b.balance, 18, 4)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div>
-            )}
-            <p className="text-[12px] text-ink/65 mt-3 leading-snug">
-              The public ledger only holds payout metadata (mode, total, tx hash) - recipients and per-person splits are never shown.
-            </p>
-          </div>
-        </section>
-      )}
+              )}
+            </div>
+
+            <div className="bracket-box hud-card p-5 overflow-hidden">
+              <CornerBrackets />
+              <h2 className="text-lg font-medium text-[#ededf8] mb-3.5">Public payout ledger</h2>
+              {result.publicPayoutLedger.length === 0 ? (
+                <p className="text-sm font-light text-[#ededf8]/58">No COMPLETED payouts on this chain yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="htable min-w-[620px]">
+                    <thead>
+                      <tr>
+                        <th>Payout</th>
+                        <th>Mode</th>
+                        <th>Amount</th>
+                        <th>Tx</th>
+                        <th>When</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.publicPayoutLedger.map((p) => (
+                        <tr key={p.id}>
+                          <td className="font-mono text-[11px] font-medium text-[#ededf8]">#{p.id.slice(-6).toUpperCase()}</td>
+                          <td className="font-mono text-[11px] text-[#ededf8]/70">{p.mode.replaceAll("_", " ")}</td>
+                          <td className="font-mono text-[12px] font-medium whitespace-nowrap text-[#ffd86b]">{fmtUnits(p.totalAmount, 18, 2)} USDT</td>
+                          <td className="font-mono text-[10px] break-all max-w-[200px] text-[#ededf8]/55">{p.txHash ?? p.depositTxHash ?? "-"}</td>
+                          <td className="font-mono text-[11px] text-[#ededf8]/50 whitespace-nowrap">{timeAgo(p.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-[12px] font-light text-[#ededf8]/50 mt-4 leading-snug">
+                The public ledger only holds payout metadata (mode, total, tx hash) — recipients and per-person splits are never shown.
+              </p>
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

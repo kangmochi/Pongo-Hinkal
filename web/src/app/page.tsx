@@ -1,145 +1,100 @@
 import Link from "next/link";
 import { listPrograms } from "@/lib/services";
 import { fmtUnits, shortAddr } from "@/components/ui";
-import { HeroArt, TargetIcon, DocumentBugIcon, ShieldLockIcon, CoinIcon, StarDoodle, BugIcon } from "@/components/Doodles";
 import { PrivacyModel } from "@/components/PrivacyModel";
 import { CreateProgramCta } from "@/components/CreateProgramCta";
+import { CornerBrackets, Crosshair, MonoBadge, SectionRail } from "@/components/HudPrimitives";
+import { HeroCircuitDiagram, BtcLogo, BnbLogo } from "@/components/HeroCircuitDiagram";
+import { PrivacyEngineStage } from "@/components/PrivacyEngineStage";
 
 export const dynamic = "force-dynamic";
-
-const MARQUEE = [
-  "PRIVATE PAYOUTS VIA HINKAL",
-  "BNB SMART CHAIN · CHAIN 56",
-  "MODE A — PRIVATE SEND BATCH",
-  "MODE B — SHIELDED BALANCE",
-  "VIEWING KEY SELECTIVE DISCLOSURE",
-  "APP-LAYER EMBARGO",
-];
-
-const STEPS = [
-  {
-    n: "01",
-    title: "Pick a Program",
-    body: "Read the scope, reward tiers per severity (Critical → Low), and the program's remaining pool budget.",
-    icon: <TargetIcon size={38} />,
-  },
-  {
-    n: "02",
-    title: "Submit PoC",
-    body: "Submit a bug report and pick how to get paid: a fresh public BNB address (Mode A) or a Hinkal shielded balance (Mode B).",
-    icon: <DocumentBugIcon size={38} />,
-  },
-  {
-    n: "03",
-    title: "Triaged & Embargoed",
-    body: "The security lead triages it; an embargo (releaseAt) holds the payout until the patch is ready — all logged in the approval trail.",
-    icon: <ShieldLockIcon size={38} />,
-  },
-  {
-    n: "04",
-    title: "Paid Privately",
-    body: "Finance executes the payout from the private balance via Hinkal. Multi-recipient splits go out in a single batch.",
-    icon: <CoinIcon size={38} />,
-  },
-];
 
 export default async function Home() {
   const programs = await listPrograms({ status: "ACTIVE" });
 
   return (
-    <>
-      {/* HERO */}
-      <section className="grid lg:grid-cols-[1.05fr_0.95fr] gap-6 px-4 sm:px-6 pt-8 pb-10 items-center border-b-[2.5px] border-ink relative">
-        <StarDoodle size={26} className="absolute right-[46%] top-6 hidden lg:block" />
-        <div>
-          <span className="stamp stamp-lime mb-4">BNB PRIVACY HACKATHON · HINKAL TRACK</span>
-          <h1 className="font-display text-[42px] sm:text-[58px] leading-[0.95] tracking-tight">
-            Break Things.
-            <br />
-            Get Paid.
-            <br />
-            <span className="hl">Leak Nothing.</span>
-          </h1>
-          <p className="mt-5 text-[17px] max-w-[520px] leading-relaxed">
-            Pongo is a <b>confidential bug bounty</b> platform on BNB Smart Chain. Bounty funds sit in a Hinkal
-            private balance — payouts to white-hats leave no on-chain trail linking the protocol treasury to the
-            researcher's wallet.
+    <div>
+      {/* 01 / 05 HERO */}
+      <SectionRail index="01" total="05" label="HERO" />
+      <section className="relative mx-auto max-w-[1200px] border-x border-[#ebeafa]/[0.08] px-4 sm:px-8 pt-6 pb-16">
+        <HeroCircuitDiagram />
+
+        {/* Centered Corner-Bracketed Hero Copy (Blackalgo style) */}
+        <div className="mx-auto mt-6 max-w-[760px] text-center">
+          <div className="bracket-box inline-block px-5 sm:px-8 py-4">
+            <CornerBrackets />
+            <h1 className="text-[42px] sm:text-[64px] font-medium leading-[1.06] tracking-[-0.025em] text-hero-grad">
+              Break Things. Get Paid.
+              <br />
+              <span className="text-ai-grad">Leak Nothing.</span>
+            </h1>
+          </div>
+
+          <p className="mx-auto mt-6 max-w-[580px] text-[15px] sm:text-[16px] font-light leading-[1.65] text-[#ededf8]/62">
+            <span className="font-normal text-[#ededf8]">Pongo is a confidential bug bounty platform</span> on BNB Smart Chain.
+            Bounty pools sit in a Hinkal private balance — payouts to white-hats leave{" "}
+            <span className="font-normal text-[#ededf8]">zero on-chain trail</span> linking the protocol treasury to the researcher&apos;s wallet.
           </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="#programs" className="zbtn zbtn-lime">
+
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+            <Link href="#programs" className="hbtn hbtn-primary">
               EXPLORE PROGRAMS ↓
             </Link>
-            <Link href="/dashboard" className="zbtn">
+            <Link href="/dashboard" className="hbtn">
               OPEN CONSOLE →
             </Link>
           </div>
-          <div className="mt-6 flex flex-wrap gap-2 font-mono text-[11px] font-bold">
-            <span className="pill pill-low">POWERED BY HINKAL</span>
-            <span className="pill pill-low">BNB MAINNET · 56</span>
-            <span className="pill pill-low">NON-CUSTODIAL</span>
-            <span className="pill pill-low">SELECTIVE DISCLOSURE</span>
-          </div>
         </div>
-        <div className="relative">
-          <HeroArt className="w-full h-auto max-w-[560px] mx-auto" />
+
+        {/* Editorial Intro Strip with inline BTC + BNB + Hinkal asset chips (inspired by Blackalgo [02/09]) */}
+        <div className="relative mx-auto mt-14 max-w-[820px] border-t border-[#ebeafa]/[0.08] pt-10 text-center">
+          <Crosshair className="absolute -left-[5px] -top-[5px]" />
+          <Crosshair className="absolute -right-[5px] -top-[5px]" />
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#ededf8]/45 mb-4">[ WHAT IS PONGO? ]</p>
+          <p className="text-[20px] sm:text-[26px] font-light leading-[1.45] text-[#ededf8]/60">
+            Institutional{" "}
+            <span className="inline-flex items-center gap-1.5 align-middle font-normal text-ai-grad">
+              Hinkal-powered
+            </span>{" "}
+            bug bounty infrastructure bridging{" "}
+            <span className="inline-flex items-center gap-1.5 align-middle border border-[#ff954d]/25 bg-[#ff954d]/[0.06] px-2 py-0.5 text-[18px] font-normal text-btc-grad">
+              <BtcLogo className="h-5 w-5" />
+              BTC
+            </span>{" "}
+            &amp;{" "}
+            <span className="inline-flex items-center gap-1.5 align-middle border border-[#f3ba2f]/30 bg-[#f3ba2f]/[0.08] px-2 py-0.5 text-[18px] font-normal text-bnb-grad">
+              <BnbLogo className="h-5 w-5" />
+              BNB
+            </span>{" "}
+            ecosystems with <span className="font-normal text-[#ededf8]">selective auditability</span>.
+          </p>
         </div>
       </section>
 
-      {/* MARQUEE */}
-      <div className="border-b-[2.5px] border-ink bg-butter overflow-hidden">
-        <div className="marquee py-2">
-          <div className="marquee-track font-mono text-[12px] font-bold tracking-[0.12em]">
-            {[0, 1].map((k) => (
-              <span key={k} className="inline-flex shrink-0">
-                {MARQUEE.map((m) => (
-                  <span key={m + k} className="px-5 inline-flex items-center gap-5">
-                    {m} <span aria-hidden>✦</span>
-                  </span>
-                ))}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* 02 / 05 ENGINE (Blackalgo #engine adaptation) */}
+      <SectionRail index="02" total="05" label="ENGINE" />
+      <PrivacyEngineStage />
 
-      {/* HOW IT WORKS */}
-      <section className="px-4 sm:px-6 py-10 border-b-[2.5px] border-ink">
-        <div className="flex items-end justify-between gap-3 mb-5">
+      {/* 03 / 05 BOUNTIES */}
+      <SectionRail index="03" total="05" label="BOUNTIES" />
+      <section id="programs" className="mx-auto max-w-[1200px] border-x border-[#ebeafa]/[0.08] px-5 sm:px-8 py-14">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
           <div>
-            <p className="font-mono text-[11px] font-bold tracking-[0.15em] uppercase text-ink/60">How it works</p>
-            <h2 className="font-display text-3xl sm:text-4xl">Four steps, zero paper trail</h2>
-          </div>
-          <BugIcon size={34} className="shrink-0" />
-        </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {STEPS.map((s, i) => (
-            <div key={s.n} className="zcard p-4" style={{ transform: `rotate(${i % 2 === 0 ? -0.5 : 0.5}deg)` }}>
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-display text-3xl">{s.n}</span>
-                {s.icon}
-              </div>
-              <h3 className="font-display text-lg leading-tight">{s.title}</h3>
-              <p className="text-sm mt-2 leading-snug text-ink/85">{s.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* PROGRAMS */}
-      <section id="programs" className="px-4 sm:px-6 py-10 border-b-[2.5px] border-ink">
-        <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
-          <div>
-            <p className="font-mono text-[11px] font-bold tracking-[0.15em] uppercase text-ink/60">Explore bounties</p>
-            <h2 className="font-display text-3xl sm:text-4xl">Featured bounty programs</h2>
+            <MonoBadge>ACTIVE VAULTS · BSC 56</MonoBadge>
+            <h2 className="mt-4 text-3xl sm:text-[44px] font-medium leading-[1.08] tracking-[-0.02em] text-hero-grad">
+              Featured bounty programs
+            </h2>
           </div>
           <CreateProgramCta />
         </div>
 
         {programs.length === 0 ? (
-          <div className="zcard p-8 text-center">
-            <BugIcon size={46} className="mx-auto mb-3" />
-            <p className="font-display text-xl">No active programs yet</p>
-            <p className="text-sm mt-1">Click + CREATE PROGRAM to create the first bounty pool.</p>
+          <div className="bracket-box hud-card p-10 text-center">
+            <CornerBrackets />
+            <p className="text-lg font-medium text-[#ededf8]">No active programs yet</p>
+            <p className="mt-1.5 text-sm font-light text-[#ededf8]/58">
+              Click + CREATE PROGRAM to launch the first confidential bounty pool.
+            </p>
           </div>
         ) : (
           <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -150,34 +105,41 @@ export default async function Home() {
                 <Link
                   key={p.id}
                   href={`/programs/${p.id}`}
-                  className="zcard p-4 flex flex-col hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#111]! transition-all"
+                  className="bracket-box bracket-interactive hud-card p-5 flex flex-col justify-between group"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-xl leading-tight">{p.name}</h3>
-                      <p className="font-mono text-[11px] text-ink/60 mt-0.5">/{p.slug}</p>
+                  <CornerBrackets />
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-xl font-medium tracking-[-0.01em] text-[#ededf8] group-hover:text-ai-grad transition-colors">
+                          {p.name}
+                        </h3>
+                        <p className="font-mono text-[11px] text-[#ededf8]/45 mt-0.5">/{p.slug}</p>
+                      </div>
+                      <span className="pill pill-ready">ACTIVE</span>
                     </div>
-                    <span className="pill pill-ready">ACTIVE</span>
+
+                    <div className="flex flex-wrap gap-1.5 mt-4">
+                      {scope.slice(0, 3).map((s) => (
+                        <span key={s.name} className="pill pill-low text-[10px]!">
+                          {s.name}
+                        </span>
+                      ))}
+                      {scope.length > 3 && <span className="pill pill-low text-[10px]!">+{scope.length - 3}</span>}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 mt-3">
-                    {scope.slice(0, 3).map((s) => (
-                      <span key={s.name} className="pill pill-low text-[10px]!">
-                        {s.name}
-                      </span>
-                    ))}
-                    {scope.length > 3 && <span className="pill pill-low text-[10px]!">+{scope.length - 3}</span>}
-                  </div>
-                  <div className="mt-4 flex items-end justify-between gap-2 pt-3 border-t-2 border-dashed border-ink/40">
+
+                  <div className="mt-6 flex items-end justify-between gap-2 pt-4 border-t border-dashed border-[#ebeafa]/14">
                     <div>
-                      <p className="font-mono text-[10px] font-bold tracking-[0.1em] uppercase text-ink/60">Max bounty</p>
-                      <p className="font-display text-2xl">
-                        <span className="hl">{fmtUnits(tiers.CRITICAL ?? "0", 18, 0)}</span>{" "}
-                        <span className="font-mono text-xs">USDT</span>
+                      <p className="font-mono text-[9px] font-medium tracking-[0.14em] uppercase text-[#ededf8]/45">Max bounty</p>
+                      <p className="mt-1 text-2xl font-medium tracking-[-0.02em] text-bnb-grad">
+                        {fmtUnits(tiers.CRITICAL ?? "0", 18, 0)}{" "}
+                        <span className="font-mono text-[11px] text-[#ededf8]/60">USDT</span>
                       </p>
                     </div>
-                    <div className="text-right font-mono text-[11px] text-ink/70">
+                    <div className="text-right font-mono text-[11px] text-[#ededf8]/55">
                       <p>{shortAddr(p.ownerWallet)}</p>
-                      <p>
+                      <p className="mt-0.5 text-[#ededf8]/75">
                         {p.reportCount} report{p.reportCount === 1 ? "" : "s"}
                       </p>
                     </div>
@@ -189,7 +151,9 @@ export default async function Home() {
         )}
       </section>
 
+      {/* 04 / 05 SECURITY & PRIVACY */}
+      <SectionRail index="04" total="05" label="SECURITY" />
       <PrivacyModel />
-    </>
+    </div>
   );
 }

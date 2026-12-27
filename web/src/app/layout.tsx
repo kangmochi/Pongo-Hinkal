@@ -1,33 +1,38 @@
 import type { ReactNode } from "react";
-import { Archivo_Black, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { PongoProvider } from "@/components/PongoProvider";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 
-const archivo = Archivo_Black({ weight: "400", subsets: ["latin"], variable: "--font-archivo", display: "swap" });
-const grotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-grotesk", display: "swap" });
-const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
+const sans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+const mono = Geist_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata = {
   title: "Pongo — Confidential Bug Bounty on BNB Chain",
-  description: "Private bug bounty & security payouts on BNB Smart Chain, powered by Hinkal.",
+  description: "Break things. Get paid. Leak nothing. Confidential Web3 bug bounty & security payouts on BNB Smart Chain, powered by Hinkal.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${archivo.variable} ${grotesk.variable} ${jetbrains.variable}`}>
-      <body className="font-body text-ink antialiased">
+    <html lang="en" className={`${sans.variable} ${mono.variable} dark`}>
+      <body className="font-body text-loud antialiased bg-obsidian min-h-screen relative overflow-x-hidden">
+        <div className="ambient-glow" aria-hidden="true" />
         <PongoProvider>
-          <div className="mx-auto max-w-[1240px] px-3 sm:px-5 pt-4 sm:pt-6">
-            <div className="zcard overflow-hidden rounded-2xl! shadow-[6px_6px_0_#111]!">
-              <Nav />
-              <main>{children}</main>
-              <Footer />
-            </div>
-            <p className="text-center font-mono text-[10px] tracking-[0.2em] uppercase text-ink/50 py-4">
-              Pongo // Confidential Bug Bounty // BNB Chain 56 × Hinkal
-            </p>
+          <div className="relative z-10 flex min-h-screen flex-col">
+            <Nav />
+            <main className="flex-1 pt-[88px]">{children}</main>
+            <Footer />
           </div>
         </PongoProvider>
       </body>

@@ -17,9 +17,17 @@ export function StatusPill({ value }: { value: string }) {
     PAID: "pill-paid",
     REJECTED: "pill-rejected",
     PENDING: "pill-triaging",
+    SENT: "pill-medium",
+    RECONCILING: "pill-critical",
+    PARTIAL: "pill-high",
+    UNKNOWN: "pill-critical",
     COMPLETED: "pill-paid",
     FAILED: "pill-critical",
     CREATED: "pill-submitted",
+    ACTIVE: "pill-ready",
+    PENDING_FUNDING: "pill-triaging",
+    PAUSED: "pill-embargoed",
+    CLOSED: "pill-rejected",
   };
   return <span className={`pill ${map[value] ?? "pill-low"}`}>{value}</span>;
 }
