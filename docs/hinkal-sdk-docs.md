@@ -151,7 +151,7 @@ hinkal.initUserKeysWithSignature(initialSignature);
 
 Call this once per session, after wallet connection and before fetching balances or submitting transactions.
 
-You do not need enclave sign-in if your wallet produces deterministic signatures for the same login message on every session — in that case, `prepare*Hinkal` is sufficient. It is also not needed if you persist the signature yourself via `prepare*HinkalFromSignature`, or if you use seed-phrase-based login through `initUserKeysFromSeedPhrases`.
+You do not need enclave sign-in if your wallet produces deterministic signatures for the same login message on every session - in that case, `prepare*Hinkal` is sufficient. It is also not needed if you persist the signature yourself via `prepare*HinkalFromSignature`, or if you use seed-phrase-based login through `initUserKeysFromSeedPhrases`.
 
 ### **Security**
 
@@ -355,7 +355,7 @@ function transfer(
 where:
 
 * `recipientAddress` - recipient's private address string from `getRecipientInfo()`. Pass it as-is; do not reformat. It is a comma-separated string with five components:
-  * `stealthAddress` - recipient's stealth address (hex, `0x` prefix, 64–66 characters)
+  * `stealthAddress` - recipient's stealth address (hex, `0x` prefix, 64-66 characters)
   * `H0[0]` - first coordinate of the H0 elliptic-curve point
   * `H0[1]` - second coordinate of the H0 elliptic-curve point
   * `H1[1]` - second coordinate of the H1 elliptic-curve point

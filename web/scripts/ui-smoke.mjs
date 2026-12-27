@@ -105,7 +105,7 @@ await sleep(3000);
 check(await evalJs("document.body.innerText.includes('Submit a report')"), "program page opens from landing");
 await evalJs(`(() => {
   const set=(el,v)=>{const d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value'); d.set.call(el,v); el.dispatchEvent(new Event('input',{bubbles:true}));};
-  set(document.querySelector('input[placeholder^="Reentrancy in withdraw"]'), 'UI smoke test — missing access control');
+  set(document.querySelector('input[placeholder^="Reentrancy in withdraw"]'), 'UI smoke test - missing access control');
   set(document.querySelector('textarea[placeholder^="1. Deploy attacker"]'), 'Reproduction steps: call setOwner() without a msg.sender check from an attacker contract.');
 })()`);
 await sleep(300);

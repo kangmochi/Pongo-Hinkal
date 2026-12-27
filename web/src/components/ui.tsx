@@ -41,7 +41,7 @@ export function fmtUnits(raw: string, decimals = 18, maxFrac = 2): string {
 }
 
 export function shortAddr(a: string | null | undefined, head = 6, tail = 4): string {
-  if (!a) return "—";
+  if (!a) return "-";
   return `${a.slice(0, head)}…${a.slice(-tail)}`;
 }
 

@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
 const MARQUEE = [
   "PRIVATE PAYOUTS VIA HINKAL",
   "BNB SMART CHAIN · CHAIN 56",
-  "MODE A — PRIVATE SEND BATCH",
-  "MODE B — SHIELDED BALANCE",
+  "MODE A - PRIVATE SEND BATCH",
+  "MODE B - SHIELDED BALANCE",
   "VIEWING KEY SELECTIVE DISCLOSURE",
   "APP-LAYER EMBARGO",
 ];
@@ -32,7 +32,7 @@ const STEPS = [
   {
     n: "03",
     title: "Triaged & Embargoed",
-    body: "The security lead triages it; an embargo (releaseAt) holds the payout until the patch is ready — all logged in the approval trail.",
+    body: "The security lead triages it; an embargo (releaseAt) holds the payout until the patch is ready - all logged in the approval trail.",
     icon: <ShieldLockIcon size={38} />,
   },
   {
@@ -62,7 +62,7 @@ export default async function Home() {
           </h1>
           <p className="mt-5 text-[17px] max-w-[520px] leading-relaxed">
             Pongo is a <b>confidential bug bounty</b> platform on BNB Smart Chain. Bounty funds sit in a Hinkal
-            private balance — payouts to white-hats leave no on-chain trail linking the protocol treasury to the
+            private balance - payouts to white-hats leave no on-chain trail linking the protocol treasury to the
             researcher's wallet.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">

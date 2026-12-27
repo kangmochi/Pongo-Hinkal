@@ -11,7 +11,7 @@
  *   FINANCE_ADDRESSES=0x123,0x456
  * Any other wallet signs in as USER (can submit reports, cannot triage/pay).
  * A demo sign-in endpoint exists only when PONGO_DEMO_MODE=1 (explicit opt-in) and
- * issues fixed server-side demo addresses — the client still cannot pick arbitrary roles.
+ * issues fixed server-side demo addresses - the client still cannot pick arbitrary roles.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { ethers } from "ethers";
@@ -63,7 +63,7 @@ export function roleForAddress(address: string): Role {
   const lead = allowlist("SECURITY_LEAD_ADDRESSES").has(a);
   const finance = allowlist("FINANCE_ADDRESSES").has(a);
   if (lead && finance) {
-    console.error("[auth] address listed in both SECURITY_LEAD_ADDRESSES and FINANCE_ADDRESSES — denying staff role");
+    console.error("[auth] address listed in both SECURITY_LEAD_ADDRESSES and FINANCE_ADDRESSES - denying staff role");
     return "USER";
   }
   if (lead) return "SECURITY_LEAD";

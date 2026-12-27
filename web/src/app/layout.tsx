@@ -10,7 +10,7 @@ const grotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-grotesk", 
 const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
 
 export const metadata = {
-  title: "Pongo — Confidential Bug Bounty on BNB Chain",
+  title: "Pongo - Confidential Bug Bounty on BNB Chain",
   description: "Private bug bounty & security payouts on BNB Smart Chain, powered by Hinkal.",
 };
 

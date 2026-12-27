@@ -1,4 +1,4 @@
-[1] RPC ok — chainId=56 block=141630784
+[1] RPC ok - chainId=56 block=141630784
   wallet: 0xE4A822857dEf0Ef7614557A695009499369fEeca
   ephemeral: true
 [6] contract hinkal 0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4 codeBytes=22454
@@ -8,7 +8,7 @@
 [6] contract hinkalWallet 0xb34e79F356aBd059DF1B1ef0A136Db65f6659e49 codeBytes=3589
 [6] contract receiveVaultFactory 0xB2445b1f2fB462F4cF4EAdb90584ce19DBB0acfd codeBytes=708
 [2] initializing Hinkal (signs login message, derives keys)…
-    ok in 1918 ms — supported=[1,8453,137,42161,56,5042,5042002,4217,4663]
+    ok in 1918 ms - supported=[1,8453,137,42161,56,5042,5042002,4217,4663]
 [3] recipientInfo (Mode B target string, pass raw):
   recipientInfo: 0x096b0605…[redacted 441 chars]
   parts: 6
@@ -32,4 +32,4 @@ amount changes after merge { amountChanges: [ 1n, -41800000000000n ] }
   data.length: 8074
   selector: 0x50fe69df
 
-DONE — read-only POC passed, nothing was sent on-chain.
+DONE - read-only POC passed, nothing was sent on-chain.

@@ -1,5 +1,5 @@
 /**
- * Read-only smoke POC — no funds moved, works with a throwaway random wallet.
+ * Read-only smoke POC - no funds moved, works with a throwaway random wallet.
  * Proves on BNB mainnet (chainId 56):
  *   1. ethers + @hinkal/common init against the live Hinkal API
  *   2. deterministic Hinkal identity (signature -> keys)
@@ -22,7 +22,7 @@ async function main() {
   const provider = new ethers.JsonRpcProvider(BNB_RPC, BNB_CHAIN_ID, { staticNetwork: true });
   const net = await provider.getNetwork();
   const block = await provider.getBlockNumber();
-  console.log(`[1] RPC ok — chainId=${net.chainId} block=${block}`);
+  console.log(`[1] RPC ok - chainId=${net.chainId} block=${block}`);
 
   // Throwaway wallet: this POC is read-only, the wallet never needs funds.
   const wallet = process.env.POC_PRIVATE_KEY
@@ -43,7 +43,7 @@ async function main() {
   console.log("[2] initializing Hinkal (signs login message, derives keys)…");
   const t0 = Date.now();
   const hinkal = await hinkalFromWallet(wallet as any, cfg);
-  console.log(`    ok in ${Date.now() - t0} ms — supported=${JSON.stringify(hinkal.getSupportedChains())}`);
+  console.log(`    ok in ${Date.now() - t0} ms - supported=${JSON.stringify(hinkal.getSupportedChains())}`);
 
   console.log("[3] recipientInfo (Mode B target string, pass raw):");
   const recipientInfo = hinkal.getRecipientInfo();
@@ -90,7 +90,7 @@ async function main() {
   line("data.length", t.data ? (t.data as string).length : 0);
   line("selector", t.data ? (t.data as string).slice(0, 10) : null);
 
-  console.log("\nDONE — read-only POC passed, nothing was sent on-chain.");
+  console.log("\nDONE - read-only POC passed, nothing was sent on-chain.");
   process.exit(0); // SDK keeps sockets/timers open
 }
 

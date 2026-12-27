@@ -514,7 +514,7 @@ export async function auditVerify(viewingKey: string, chainId = BNB_CHAIN_ID) {
     balancesVerified,
     adapter: adapter.kind,
     chainId,
-    note: adapter.kind === "mock" ? "format valid only — mock adapter cannot verify the key cryptographically" : null,
+    note: adapter.kind === "mock" ? "format valid only - mock adapter cannot verify the key cryptographically" : null,
     privateBalances: balances,
     error,
     publicPayoutLedger: payouts.map(publicPayout),

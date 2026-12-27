@@ -72,7 +72,7 @@ export function PongoProvider({ children }: { children: ReactNode }) {
       const address = accs?.[0];
       if (!address) throw new Error("no account");
       const chain = (await eth.request({ method: "eth_chainId" })) as string;
-      if (chain !== "0x38") toast("info", "Wallet is not on BNB Smart Chain (chain 56) — sign-in still works, payouts use chain 56");
+      if (chain !== "0x38") toast("info", "Wallet is not on BNB Smart Chain (chain 56) - sign-in still works, payouts use chain 56");
       const nonceRes = await fetch("/api/auth/nonce", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address }) });
       const nonceJson = await nonceRes.json();
       if (!nonceRes.ok) throw new Error(nonceJson.error ?? "nonce failed");

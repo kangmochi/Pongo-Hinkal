@@ -1,6 +1,6 @@
-# Stage 3 — Logic-to-UI Integration (results)
+# Stage 3 - Logic-to-UI Integration (results)
 
-Status: **done** — the 4 blueprint pages run on the Stage 2 API in a *Retro Hacker Zine x Hand-Drawn Ink* style with the Pongo gorilla logo. Verification: clean `next build`, 15 unit tests, 30 E2E API assertions, **11/11 UI smoke** via Chrome CDP (real browser clicks/typing), desktop 1440px + mobile 390px screenshots in `docs/shots/`.
+Status: **done** - the 4 blueprint pages run on the Stage 2 API in a *Retro Hacker Zine x Hand-Drawn Ink* style with the Pongo gorilla logo. Verification: clean `next build`, 15 unit tests, 30 E2E API assertions, **11/11 UI smoke** via Chrome CDP (real browser clicks/typing), desktop 1440px + mobile 390px screenshots in `docs/shots/`.
 
 ## Pages (blueprint §6)
 
@@ -15,11 +15,11 @@ Global: sticky zine nav (Home, Programs, Dashboard, Audit, Privacy Model + Conne
 
 ## Visual system (from the HUNTBOOK mockup + prompt, adapted)
 
-- Cream paper `#F6F2E9` + 24px grid, `2.5px` ink borders, `4px 4px 0 #111` hard shadows, press-down buttons, 8–12px radii. Light mode only.
+- Cream paper `#F6F2E9` + 24px grid, `2.5px` ink borders, `4px 4px 0 #111` hard shadows, press-down buttons, 8-12px radii. Light mode only.
 - Palette: lime `#B8FF57` (CTA, READY/PAID), butter `#FFD93D` (money highlight, TRIAGING/EMBARGOED), coral `#FF5E5B` (CRITICAL, errors), sky `#5CA4FF` (MEDIUM), ink `#111`.
 - Fonts via `next/font/google` (self-hosted at build): **Archivo Black** display, **Space Grotesk** body, **JetBrains Mono** for data/IDs/addresses/hashes.
 - Logo asset: `web/public/pongo-logo.png` (top-hat gorilla from Nes) + favicon `web/src/app/icon.png`. Inline SVG doodles (CRT+bug+magnifier+starburst, bug, shield, coin, trophy, crown, curved arrow, stars) in `src/components/Doodles.tsx`.
-- Private amounts render as redaction bars (reveal toggle) — never fake numbers; an honest `MOCK ADAPTER` pill shows in mock mode.
+- Private amounts render as redaction bars (reveal toggle) - never fake numbers; an honest `MOCK ADAPTER` pill shows in mock mode.
 
 ## Adaptations from the default HUNTBOOK prompt
 
@@ -31,7 +31,7 @@ Global: sticky zine nav (Home, Programs, Dashboard, Audit, Privacy Model + Conne
 | Leaderboard | **Dummy, per Nes' instruction** (labelled "dummy data"), replaced when an indexer exists |
 | + NEW REPORT modal | Report submit lives on `/programs/[id]` (per blueprint); modal is **+ Create Program** |
 | Newsletter footer | **Network status** box (adapter mock/sdk + chain 56 from `/api/health`) |
-| Separate Targets/Reports pages | Not built — the blueprint has only 4 routes |
+| Separate Targets/Reports pages | Not built - the blueprint has only 4 routes |
 
 ## Verification evidence
 

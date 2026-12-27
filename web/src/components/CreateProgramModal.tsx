@@ -78,7 +78,7 @@ export function CreateProgramModal() {
         await apiCall(`/api/programs/${res.program.id}/activate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fundingTxHash: fundingTx }) });
         toast("ok", `Program "${body.name}" created & activated`);
       } else {
-        toast("ok", `Program "${body.name}" created — activate it from its page`);
+        toast("ok", `Program "${body.name}" created - activate it from its page`);
       }
       setCreateOpen(false);
       setName("");
@@ -104,7 +104,7 @@ export function CreateProgramModal() {
         </div>
         <div className="p-4 grid gap-3">
           <p className="font-mono text-[11px] text-ink/70">
-            owner (your signed wallet): <b>{session?.address ?? "—"}</b>
+            owner (your signed wallet): <b>{session?.address ?? "-"}</b>
           </p>
           <div className="grid sm:grid-cols-2 gap-3">
             <label>
@@ -117,7 +117,7 @@ export function CreateProgramModal() {
             </label>
           </div>
           <label>
-            <span className="zlabel">Scope — one line per target: Name | 0xAddress (optional)</span>
+            <span className="zlabel">Scope - one line per target: Name | 0xAddress (optional)</span>
             <textarea className="zinput min-h-[74px] font-mono text-[12px]" value={scope} onChange={(e) => setScope(e.target.value)} placeholder={"Swap Router | 0x…\nVault | 0x…"} />
           </label>
           <div>

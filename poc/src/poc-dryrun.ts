@@ -1,13 +1,13 @@
 /**
- * Dry-run POC — builds every payout path without sending a transaction.
+ * Dry-run POC - builds every payout path without sending a transaction.
  * Uses a throwaway wallet, so nothing can be spent even by accident.
  *
  * Covers:
- *  A. shield (deposit) unsigned tx           — Mode: top-up private balance
- *  B. private_send batch (depositAndWithdraw) fee quote — Mode A
- *  C. private_transfer (transfer) fee quote           — Mode B1
- *  D. depositForOther unsigned tx                      — Mode B2
- *  E. checkSendTransactionStatus() route reachable     — live tracker
+ *  A. shield (deposit) unsigned tx           - Mode: top-up private balance
+ *  B. private_send batch (depositAndWithdraw) fee quote - Mode A
+ *  C. private_transfer (transfer) fee quote           - Mode B1
+ *  D. depositForOther unsigned tx                      - Mode B2
+ *  E. checkSendTransactionStatus() route reachable     - live tracker
  *
  * Usage: npm run poc:dryrun
  */
@@ -54,7 +54,7 @@ async function main() {
     line("fee.transfer.error", String((e as Error).message).slice(0, 160));
   }
 
-  // D. depositForOther unsigned (Mode B2) — amount 0.5 USDT to own recipientInfo
+  // D. depositForOther unsigned (Mode B2) - amount 0.5 USDT to own recipientInfo
   console.log("[D] unsigned depositForOther (Mode B2)…");
   const info = hinkal.getRecipientInfo();
   const dfo = (await hinkal.depositForOther(BNB_CHAIN_ID, [USDT], [500_000_000_000_000_000n], info, false, true)) as ethers.TransactionRequest;
@@ -72,7 +72,7 @@ async function main() {
   }
 
   line("maxUsdGuard", DEFAULTS.maxUsd);
-  console.log("\nDRY-RUN DONE — nothing was sent on-chain.");
+  console.log("\nDRY-RUN DONE - nothing was sent on-chain.");
   process.exit(0);
 }
 

@@ -12,7 +12,7 @@ function clientIp(req: Request): string {
 
 /**
  * Fixed-window in-memory rate limiter (per IP + route scope).
- * Not shared across serverless instances — pair with an edge/WAF limiter in production.
+ * Not shared across serverless instances - pair with an edge/WAF limiter in production.
  */
 export function enforceRateLimit(req: Request, scope: string, limitOverride?: number): void {
   if (process.env.RATE_LIMIT_DISABLED === "1") return;

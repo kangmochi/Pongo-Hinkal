@@ -44,7 +44,7 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
         body: JSON.stringify(body),
       });
       setDone({ id: res.report.id });
-      toast("ok", "Report submitted — status SUBMITTED");
+      toast("ok", "Report submitted - status SUBMITTED");
       setTitle("");
       setPoc("");
       setInfo("");
@@ -77,7 +77,7 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
         </label>
 
         <div>
-          <span className="zlabel">Severity (proposed — security lead confirms on triage)</span>
+          <span className="zlabel">Severity (proposed - security lead confirms on triage)</span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {severities.map((s) => {
               const active = severity === s;
@@ -127,14 +127,14 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
         {mode === "PUBLIC_ROUTING" ? (
           <div className="border-2 border-dashed border-ink rounded-lg px-3 py-2 bg-paper">
             <span className="zlabel">Recipient (your signed-in wallet)</span>
-            <p className="font-mono text-[12px] break-all">{session?.address ?? "— sign in to continue"}</p>
+            <p className="font-mono text-[12px] break-all">{session?.address ?? "- sign in to continue"}</p>
           </div>
         ) : (
           <label>
-            <span className="zlabel">Hinkal recipientInfoRaw — paste raw, never trim</span>
+            <span className="zlabel">Hinkal recipientInfoRaw - paste raw, never trim</span>
             <textarea className="zinput min-h-[64px] font-mono text-[11px]" value={info} onChange={(e) => setInfo(e.target.value)} placeholder="0x…,123…,456…,789…,1011…,0x…" />
             <p className="text-[12px] text-ink/70 mt-1">
-              From <code className="font-mono">hinkal.getRecipientInfo()</code> in your Hinkal app. Stored byte-for-byte; format 5–6 comma-separated components, no whitespace.
+              From <code className="font-mono">hinkal.getRecipientInfo()</code> in your Hinkal app. Stored byte-for-byte; format 5-6 comma-separated components, no whitespace.
             </p>
           </label>
         )}
@@ -142,7 +142,7 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
         {err && <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-coral/25">✕ {err}</p>}
         {done && (
           <p className="text-sm font-bold border-2 border-ink rounded-md px-2 py-1 bg-lime">
-            ✓ Report saved — ID <span className="font-mono">{done.id}</span> (status SUBMITTED). Track it in the Dashboard.
+            ✓ Report saved - ID <span className="font-mono">{done.id}</span> (status SUBMITTED). Track it in the Dashboard.
           </p>
         )}
 

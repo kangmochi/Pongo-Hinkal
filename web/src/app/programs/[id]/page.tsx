@@ -143,7 +143,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
                 <tr key={s}>
                   <td><span className={`pill ${TIER_BG[s]}`}>{s}</span></td>
                   <td className="font-mono font-bold whitespace-nowrap">
-                    {tiers[s] ? fmtUnits(tiers[s], 18, 0) : "—"} <span className="text-[11px] text-ink/60">USDT</span>
+                    {tiers[s] ? fmtUnits(tiers[s], 18, 0) : "-"} <span className="text-[11px] text-ink/60">USDT</span>
                   </td>
                   <td className="hidden sm:table-cell text-[13px] text-ink/80">{TIER_DESC[s]}</td>
                 </tr>
@@ -183,7 +183,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
                       <td className="font-mono text-[11px] text-ink/70">{r.id.slice(-6)}</td>
                       <td className="max-w-[220px]">
                         {r.embargoed ? (
-                          <p className="font-mono text-[12px] text-ink/60 italic">Embargoed — hidden until release</p>
+                          <p className="font-mono text-[12px] text-ink/60 italic">Embargoed - hidden until release</p>
                         ) : (
                           <>
                             <p className="font-semibold truncate" title={r.title}>{r.title}</p>

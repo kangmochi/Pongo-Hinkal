@@ -1,5 +1,5 @@
 /**
- * LIVE POC — real BNB Smart Chain mainnet (chainId 56) transactions.
+ * LIVE POC - real BNB Smart Chain mainnet (chainId 56) transactions.
  *
  * !! MOVES REAL FUNDS (default 3.0 USDT across 4 legs + ~0.001 BNB gas/fees) !!
  * Requires:
@@ -67,7 +67,7 @@ async function main() {
 
   const bnbBal = await provider.getBalance(wallet.address);
   log("treasury", { address: wallet.address, bnb: ethers.formatEther(bnbBal) });
-  if (bnbBal < MAX_FEE_BNB) throw new Error("Treasury BNB below 0.01 — top up gas first");
+  if (bnbBal < MAX_FEE_BNB) throw new Error("Treasury BNB below 0.01 - top up gas first");
 
   // 0. researcher's private identity (can be any wallet: here derived from a random throwaway)
   const researcherWallet = ethers.Wallet.createRandom();
@@ -90,7 +90,7 @@ async function main() {
     await sleep(6000);
   }
 
-  // 2. Mode A — private_send batch (2 recipients)
+  // 2. Mode A - private_send batch (2 recipients)
   log("step2 private_send batch", `${MODE_A_TOTAL_USD} USDT -> 2 recipients`);
   const amountEach = ethers.parseUnits(String(MODE_A_TOTAL_USD / 2), 18);
   const ps = await hinkal.depositAndWithdraw(BNB_CHAIN_ID, TOKENS.USDT, [amountEach, amountEach], [second, wallet.address]);
@@ -99,13 +99,13 @@ async function main() {
   out.privateSendStatus = await pollStatus(hinkal, ps.scheduleId);
   log("step2 final", out.privateSendStatus);
 
-  // 3. Mode B2 — depositForOther (public -> researcher private balance)
+  // 3. Mode B2 - depositForOther (public -> researcher private balance)
   log("step3 depositForOther", `${MODE_B_USD} USDT`);
   const dfo = await hinkal.depositForOther(BNB_CHAIN_ID, [TOKENS.USDT], [ethers.parseUnits(String(MODE_B_USD), 18)], researcherInfo);
   out.depositForOther = (dfo as ethers.TransactionResponse).hash ?? dfo;
   log("step3 tx", out.depositForOther);
 
-  // wait for private balance to reflect, then 4. Mode B1 — private_transfer
+  // wait for private balance to reflect, then 4. Mode B1 - private_transfer
   await sleep(30_000);
   log("step4 private_transfer", `${MODE_B_USD} USDT`);
   try {
@@ -116,7 +116,7 @@ async function main() {
     out.privateTransferError = String((e as Error).message);
   }
 
-  // 5. Viewing key — read-only disclosure of the researcher's private balance
+  // 5. Viewing key - read-only disclosure of the researcher's private balance
   const nullifyingKey = researcher.getNullifyingKey();
   out.viewingKey = nullifyingKey;
   const ro = await hinkalReadOnlyFromKey(researcherWallet.connect(provider) as any, nullifyingKey, {

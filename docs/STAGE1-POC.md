@@ -1,4 +1,4 @@
-# Stage 1 — Hinkal POC (results & evidence)
+# Stage 1 - Hinkal POC (results & evidence)
 
 Status: **read-only POC + dry-run PASSED on BNB mainnet**. Live tx: ready, waiting for a funded key.
 

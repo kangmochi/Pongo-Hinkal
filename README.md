@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/brand/banner-github.jpg" alt="Pongo — Break Things. Get Paid. Leak Nothing." width="100%">
+<img src="assets/brand/banner-github.jpg" alt="Pongo - Break Things. Get Paid. Leak Nothing." width="100%">
 
 # Pongo
 
@@ -39,9 +39,9 @@ Conventional Web3 bug bounty platforms expose sensitive operational metadata on-
 - **App-layer embargo queue:** Holds confirmed payouts until the patch release window (`releaseAt`) with role-gated transitions (`SECURITY_LEAD` / `FINANCE`) and a hash-chained append-only `ApprovalLog` trail.
 - **Wallet-signed auth & least privilege:** SIWE-style nonce + EIP-191 signature login, server-side sessions, roles resolved from server allowlists (never from headers or localStorage), deny-by-default on every mutating route.
 - **Audited DTOs & payout state machine:** public APIs never return PoC text, recipient info, split amounts or `scheduleId`; embargoed reports are hidden until release; payouts are idempotent per `RewardAllocation`, track per-leg status, and mark an item `COMPLETED` only after relayer completion / on-chain receipt confirmations.
-- **Selective disclosure audit (`/audit`):** Read-only verification via Hinkal viewing keys (`getNullifyingKey()` / `prepareEthersHinkalFromNullifyingKey`) — auditors can verify balances without spending power.
+- **Selective disclosure audit (`/audit`):** Read-only verification via Hinkal viewing keys (`getNullifyingKey()` / `prepareEthersHinkalFromNullifyingKey`) - auditors can verify balances without spending power.
 - **Verified on BNB Mainnet (read-only POC):** `@hinkal/common@0.4.2` read-only & dry-run POC verified against live Hinkal BSC contracts (no mainnet payout has been executed yet), plus 22 domain unit tests, 60 E2E API assertions, and 17/17 browser smoke checks.
-- **Stage 4 audit remediated:** all 18 findings are fixed in code with regression tests — see [`docs/STAGE4-AUDIT-FIXES.md`](docs/STAGE4-AUDIT-FIXES.md). Stage 5 live mainnet proof stays NO-GO until explicit approval.
+- **Stage 4 audit remediated:** all 18 findings are fixed in code with regression tests - see [`docs/STAGE4-AUDIT-FIXES.md`](docs/STAGE4-AUDIT-FIXES.md). Stage 5 live mainnet proof stays NO-GO until explicit approval.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ flowchart LR
 
 ## BNB Chain Mainnet integration
 
-Pongo uses **canonical Hinkal Protocol smart contracts on BNB Smart Chain Mainnet (`chainId: 56`)** unmodified via `@hinkal/common@0.4.2` — no custom fund-holding smart contract is introduced.
+Pongo uses **canonical Hinkal Protocol smart contracts on BNB Smart Chain Mainnet (`chainId: 56`)** unmodified via `@hinkal/common@0.4.2` - no custom fund-holding smart contract is introduced.
 
 | Contract | Address (BSC Mainnet) | Explorer |
 |---|---|---|
@@ -73,11 +73,11 @@ Pongo uses **canonical Hinkal Protocol smart contracts on BNB Smart Chain Mainne
 
 ### Verification status
 
-- **Stage 1 — Hinkal Mainnet POC:** Passed (`poc:readonly` + `poc:dryrun` against BSC mainnet block `141,609,035`; live funded mainnet tx scheduled for Stage 5 after Stage 4 audit). Logs: [`docs/evidence/poc-readonly.log`](docs/evidence/poc-readonly.log), [`docs/evidence/poc-dryrun.log`](docs/evidence/poc-dryrun.log).
-- **Stage 2 — Backend & Domain Logic:** Passed (`22/22` Vitest domain tests + `60/60` API E2E assertions after audit fixes). Log: [`docs/evidence/stage2-api-e2e.log`](docs/evidence/stage2-api-e2e.log).
-- **Stage 3 — UI/UX:** Passed (`17/17` Chrome CDP smoke checks across desktop 1440px and mobile 390px). Log: [`docs/evidence/stage3-ui-smoke.log`](docs/evidence/stage3-ui-smoke.log).
-- **Stage 4 — Security Audit:** Findings F-01…F-18 fixed and regression-tested in code (see [`docs/STAGE4-AUDIT-FIXES.md`](docs/STAGE4-AUDIT-FIXES.md)); re-running the external retest matrix against a deployed preview with durable PostgreSQL is still required.
-- **Stage 5 — Live Mainnet E2E Proof:** Pending post-audit execution (`poc/src/poc-live.ts` + live UI run).
+- **Stage 1 - Hinkal Mainnet POC:** Passed (`poc:readonly` + `poc:dryrun` against BSC mainnet block `141,609,035`; live funded mainnet tx scheduled for Stage 5 after Stage 4 audit). Logs: [`docs/evidence/poc-readonly.log`](docs/evidence/poc-readonly.log), [`docs/evidence/poc-dryrun.log`](docs/evidence/poc-dryrun.log).
+- **Stage 2 - Backend & Domain Logic:** Passed (`22/22` Vitest domain tests + `60/60` API E2E assertions after audit fixes). Log: [`docs/evidence/stage2-api-e2e.log`](docs/evidence/stage2-api-e2e.log).
+- **Stage 3 - UI/UX:** Passed (`17/17` Chrome CDP smoke checks across desktop 1440px and mobile 390px). Log: [`docs/evidence/stage3-ui-smoke.log`](docs/evidence/stage3-ui-smoke.log).
+- **Stage 4 - Security Audit:** Findings F-01…F-18 fixed and regression-tested in code (see [`docs/STAGE4-AUDIT-FIXES.md`](docs/STAGE4-AUDIT-FIXES.md)); re-running the external retest matrix against a deployed preview with durable PostgreSQL is still required.
+- **Stage 5 - Live Mainnet E2E Proof:** Pending post-audit execution (`poc/src/poc-live.ts` + live UI run).
 
 ## Stack
 
@@ -97,13 +97,13 @@ Pongo uses **canonical Hinkal Protocol smart contracts on BNB Smart Chain Mainne
 git clone https://github.com/kangmochi/Pongo-Hinkal.git
 cd Pongo-Hinkal
 
-# 1. Stage 1 — Hinkal BNB Mainnet POC (safe, no funds required)
+# 1. Stage 1 - Hinkal BNB Mainnet POC (safe, no funds required)
 cd poc
 npm ci
 npm run poc:readonly
 npm run poc:dryrun
 
-# 2. Stage 2 & 3 — Web app, database, tests, and production build
+# 2. Stage 2 & 3 - Web app, database, tests, and production build
 cd ../web
 npm ci
 cp .env.example .env          # set SESSION_SECRET + (for staff) SECURITY_LEAD_ADDRESSES / FINANCE_ADDRESSES
@@ -129,7 +129,7 @@ Live BNB Mainnet POC instructions (guarded by `CONFIRM_LIVE=pongo`, `POC_MAX_USD
 - **Selective disclosure:** Viewing keys (`nullifyingKey`) allow read-only balance inspection while rejecting any spending/transfer calls (`No signature provided`).
 
 ### Honest limits & invariants
-- **App-layer embargo:** `releaseAt` is enforced at the application transition layer (`EMBARGOED → READY`) with role gates (`SECURITY_LEAD` / `FINANCE`) — it is not a trustless on-chain timelock.
+- **App-layer embargo:** `releaseAt` is enforced at the application transition layer (`EMBARGOED → READY`) with role gates (`SECURITY_LEAD` / `FINANCE`) - it is not a trustless on-chain timelock.
 - **`txCompletionTime` is not an embargo:** It is a Unix-seconds completion deadline for the Hinkal relayer once a payout is triggered.
 - **Mode A lands on public addresses:** Researchers using `PUBLIC_ROUTING` are explicitly warned in the UI to supply a fresh BNB address.
 - **Initial shielding visibility:** Public-to-private top-ups are visible on-chain when executed; protocols should pre-fund their private balance before incidents occur.
@@ -156,9 +156,9 @@ docs/               Blueprint, Hinkal research, stage reports, evidence logs, sc
 ## Documentation
 
 - [Hinkal SDK research (BSC Mainnet 56)](docs/RESEARCH-HINKAL.md)
-- [Stage 1 — Hinkal POC](docs/STAGE1-POC.md)
-- [Stage 2 — Backend & API reference](docs/STAGE2-BACKEND.md)
-- [Stage 3 — UI/UX & smoke checks](docs/STAGE3-UI.md)
+- [Stage 1 - Hinkal POC](docs/STAGE1-POC.md)
+- [Stage 2 - Backend & API reference](docs/STAGE2-BACKEND.md)
+- [Stage 3 - UI/UX & smoke checks](docs/STAGE3-UI.md)
 - [Design brief](docs/DESIGN-BRIEF.md)
 - [AI attribution](docs/AI_ATTRIBUTION.md)
 - [Security policy](SECURITY.md)

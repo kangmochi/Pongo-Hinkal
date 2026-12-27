@@ -48,7 +48,7 @@ export function Nav() {
 
         <div className="ml-auto flex items-center gap-2">
           {session ? (
-            <button className="zbtn zbtn-sm font-mono!" title={`${session.address} · ${session.role} — click to sign out`} onClick={signOut}>
+            <button className="zbtn zbtn-sm font-mono!" title={`${session.address} · ${session.role} - click to sign out`} onClick={signOut}>
               <span className="inline-block h-2 w-2 rounded-full bg-lime border border-ink" />
               {short} · {session.role}
             </button>

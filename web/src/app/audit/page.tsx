@@ -70,7 +70,7 @@ export default function AuditPage() {
               Viewing key <span className="hl">verifier</span>
             </h1>
             <p className="mt-3 text-[15px] leading-relaxed">
-              For tax or internal audit, share a <b>viewing key</b> (Hinkal nullifying key) — never your private key.
+              For tax or internal audit, share a <b>viewing key</b> (Hinkal nullifying key) - never your private key.
               A read-only session can read private balances but <b>cannot spend</b> funds. The key is sent in the POST body, never in a URL.
             </p>
           </div>
@@ -99,7 +99,7 @@ export default function AuditPage() {
             {verified ? (
               <span className="pill pill-ready">BALANCES VERIFIED</span>
             ) : (
-              <span className="pill pill-triaging">FORMAT VALID — NOT CRYPTOGRAPHICALLY VERIFIED</span>
+              <span className="pill pill-triaging">FORMAT VALID - NOT CRYPTOGRAPHICALLY VERIFIED</span>
             )}
             <span className={`pill ${result.adapter === "sdk" ? "pill-ready" : "pill-mock"}`}>ADAPTER · {result.adapter.toUpperCase()}</span>
             <span className="pill pill-low">CHAIN {result.chainId}</span>
@@ -115,7 +115,7 @@ export default function AuditPage() {
             {!verified ? (
               <p className="text-sm text-ink/70">
                 {result.adapter === "mock"
-                  ? "Mock adapter cannot verify a viewing key cryptographically — only the key format was checked. Balances are shown once HINKAL_ADAPTER=sdk."
+                  ? "Mock adapter cannot verify a viewing key cryptographically - only the key format was checked. Balances are shown once HINKAL_ADAPTER=sdk."
                   : "The key format is valid but the read-only session could not be initialised, so no balances are claimed."}
               </p>
             ) : result.privateBalances.length === 0 ? (
@@ -162,7 +162,7 @@ export default function AuditPage() {
                         <td className="font-mono text-[11px] font-bold">#{p.id.slice(-6).toUpperCase()}</td>
                         <td className="font-mono text-[11px]">{p.mode.replaceAll("_", " ")}</td>
                         <td className="font-mono text-[12px] font-bold whitespace-nowrap">{fmtUnits(p.totalAmount, 18, 2)} USDT</td>
-                        <td className="font-mono text-[10px] break-all max-w-[200px]">{p.txHash ?? p.depositTxHash ?? "—"}</td>
+                        <td className="font-mono text-[10px] break-all max-w-[200px]">{p.txHash ?? p.depositTxHash ?? "-"}</td>
                         <td className="font-mono text-[11px] text-ink/60 whitespace-nowrap">{timeAgo(p.createdAt)}</td>
                       </tr>
                     ))}
@@ -171,7 +171,7 @@ export default function AuditPage() {
               </div>
             )}
             <p className="text-[12px] text-ink/65 mt-3 leading-snug">
-              The public ledger only holds payout metadata (mode, total, tx hash) — recipients and per-person splits are never shown.
+              The public ledger only holds payout metadata (mode, total, tx hash) - recipients and per-person splits are never shown.
             </p>
           </div>
         </section>

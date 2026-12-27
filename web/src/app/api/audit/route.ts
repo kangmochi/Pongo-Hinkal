@@ -4,7 +4,7 @@ import { enforceRateLimit } from "@/lib/ratelimit";
 import { auditSchema } from "@/lib/validation";
 import { auditVerify } from "@/lib/services";
 
-/** POST /api/audit { viewingKey } — key travels in the body, never in a URL/query string. */
+/** POST /api/audit { viewingKey } - key travels in the body, never in a URL/query string. */
 export async function POST(req: Request) {
   return handle(async () => {
     enforceRateLimit(req, "audit", 30);

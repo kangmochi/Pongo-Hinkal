@@ -1,4 +1,4 @@
-// Pongo — Prisma schema (Stage 4 audit fixes)
+// Pongo - Prisma schema (Stage 4 audit fixes)
 // SQLite for local dev/tests; production must use an external durable PostgreSQL
 // (see prisma/schema.postgres.prisma and docs/STAGE4-AUDIT-FIXES.md).
 // All token amounts are stored as decimal strings (wei) so bigint stays safe.

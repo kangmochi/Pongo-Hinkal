@@ -60,5 +60,5 @@ PASS  GET /api/audit?viewingKey=... no longer exists (405)
 PASS  all-zero viewing key rejected
 PASS  mock audit returns FORMAT_VALID (never 'accepted/verified')
 
-E2E OK — 60 assertions passed
+E2E OK - 60 assertions passed
 API E2E passed on port 3100

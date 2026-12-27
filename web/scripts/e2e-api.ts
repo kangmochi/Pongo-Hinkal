@@ -192,7 +192,7 @@ async function main() {
   const audit = await api("POST", "/api/audit", { viewingKey: "0x" + "ab".repeat(32) });
   ok(audit.status === 200 && audit.json.state === "FORMAT_VALID" && audit.json.balancesVerified === false && audit.json.initialized === false, "mock audit returns FORMAT_VALID (never 'accepted/verified')", audit.json);
 
-  console.log(`\nE2E OK — ${pass} assertions passed`);
+  console.log(`\nE2E OK - ${pass} assertions passed`);
 }
 main().catch((e) => {
   console.error("E2E FAILED:", e.message);

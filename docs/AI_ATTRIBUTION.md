@@ -10,9 +10,9 @@ Tools used, and for what.
 
 ## What the AI produced
 
-- `poc/` — read-only, dry-run, and live BNB Chain mainnet (`chainId: 56`) POC scripts using `@hinkal/common@0.4.2`.
-- `web/` — Next.js 16 App Router application, Prisma schema, triage/embargo/payout domain logic, Hinkal adapter (`mock` + `sdk`), 15 domain unit tests, 30 E2E API assertions, and zine-style UI.
-- `docs/`, `README.md`, `SECURITY.md`, and `.github/workflows/ci.yml` — architecture, privacy design & limits, verification evidence, and CI automation.
+- `poc/` - read-only, dry-run, and live BNB Chain mainnet (`chainId: 56`) POC scripts using `@hinkal/common@0.4.2`.
+- `web/` - Next.js 16 App Router application, Prisma schema, triage/embargo/payout domain logic, Hinkal adapter (`mock` + `sdk`), 15 domain unit tests, 30 E2E API assertions, and zine-style UI.
+- `docs/`, `README.md`, `SECURITY.md`, and `.github/workflows/ci.yml` - architecture, privacy design & limits, verification evidence, and CI automation.
 
 ## What it did not do
 

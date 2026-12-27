@@ -1,4 +1,4 @@
-// Pongo — Prisma schema (Stage 4 audit fixes)
+// Pongo - Prisma schema (Stage 4 audit fixes)
 // PostgreSQL production schema (prisma db push --schema prisma/schema.postgres.prisma)
 // Use the external durable PostgreSQL DATABASE_URL; file: SQLite is local-only.
 // All token amounts are stored as decimal strings (wei) so bigint stays safe.
