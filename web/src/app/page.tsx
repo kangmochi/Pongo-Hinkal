@@ -63,7 +63,7 @@ export default async function Home() {
             <div className="flex flex-wrap items-center justify-center gap-x-7 gap-y-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[#ededf8]/42">
               <span>HINKAL PROTOCOL</span>
               <span>BNB SMART CHAIN · 56</span>
-              <span>ZK SHIELDED POOL</span>
+              <span>HINKAL SHIELDED POOL</span>
               <span>EIP-191 RBAC</span>
             </div>
           </div>

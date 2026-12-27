@@ -184,8 +184,8 @@ export function HeroCircuitDiagram() {
               <div className="bracket-box relative border border-[#d0cefd]/25 bg-[#090922]/95 p-2 flex flex-col items-center justify-between shadow-[0_0_28px_rgba(158,183,248,0.16)_inset]">
                 <CornerBrackets />
                 <div className="w-full border border-[#ebeafa]/14 bg-[#ebeafa]/[0.05] py-1 text-center">
-                  <span className="text-[11px] font-medium tracking-[-0.01em] text-[#ededf8]">
-                    Pongo <span className="text-ai-grad">ZK</span>
+                  <span className="text-[10.5px] font-medium tracking-[-0.01em] text-[#ededf8]">
+                    Pongo <span className="text-ai-grad">× Hinkal</span>
                   </span>
                 </div>
 
