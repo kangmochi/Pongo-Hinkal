@@ -128,7 +128,7 @@ export class SdkHinkalAdapter implements HinkalAdapter {
   private transfersOf(receipt: ethers.TransactionReceipt, txValue: bigint, to: string | null): TransferLog[] {
     const out: TransferLog[] = [];
     if (to && HINKAL_BSC_ADDRESSES.has(to.toLowerCase()) && txValue > 0n) {
-      out.push({ token: NATIVE_TOKEN, from: receipt.from, to, amount: txValue.toString() });
+      out.push({ token: NATIVE_TOKEN, from: receipt.from, to, amount: txValue.toString(), logIndex: -1 });
     }
     for (const log of receipt.logs) {
       if (log.topics.length >= 3 && log.topics[0].toLowerCase() === SdkHinkalAdapter.TRANSFER_TOPIC) {
@@ -136,7 +136,7 @@ export class SdkHinkalAdapter implements HinkalAdapter {
         const recipient = "0x" + log.topics[2].slice(26);
         let amount = "0";
         try { amount = BigInt(log.data).toString(); } catch { continue; }
-        out.push({ token: log.address, from, to: recipient, amount });
+        out.push({ token: log.address, from, to: recipient, amount, logIndex: log.index });
       }
     }
     return out;
@@ -166,7 +166,7 @@ export class SdkHinkalAdapter implements HinkalAdapter {
       this.provider.getTransactionReceipt(txHash),
       this.provider.getBlockNumber(),
     ]);
-    if (!tx || !receipt) return { found: false, success: false, confirmations: 0, chainId: this.chainIdNum, from: null, to: null, transfers: [] };
+    if (!tx || !receipt) return { found: false, success: false, confirmations: 0, chainId: this.chainIdNum, from: null, to: null, transfers: [], logEmitters: [] };
     const to = tx.to ?? null;
     return {
       found: true,
@@ -176,6 +176,7 @@ export class SdkHinkalAdapter implements HinkalAdapter {
       from: tx.from ?? null,
       to,
       transfers: receipt.status === 1 ? this.transfersOf(receipt, tx.value ?? 0n, to) : [],
+      logEmitters: receipt.logs.map((l) => l.address),
     };
   }
 

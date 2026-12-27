@@ -11,7 +11,7 @@
  *   FINANCE_ADDRESSES=0x123,0x456
  * Any other wallet signs in as USER (can submit reports, cannot triage/pay).
  * A demo sign-in endpoint exists only when PONGO_DEMO_MODE=1 (explicit opt-in) and
- * issues fixed server-side demo addresses — the client still cannot pick arbitrary roles.
+ * issues fixed server-side demo addresses - the client still cannot pick arbitrary roles.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { ethers } from "ethers";
@@ -63,7 +63,7 @@ export function roleForAddress(address: string): Role {
   const lead = allowlist("SECURITY_LEAD_ADDRESSES").has(a);
   const finance = allowlist("FINANCE_ADDRESSES").has(a);
   if (lead && finance) {
-    console.error("[auth] address listed in both SECURITY_LEAD_ADDRESSES and FINANCE_ADDRESSES — denying staff role");
+    console.error("[auth] address listed in both SECURITY_LEAD_ADDRESSES and FINANCE_ADDRESSES - denying staff role");
     return "USER";
   }
   if (lead) return "SECURITY_LEAD";
@@ -149,6 +149,14 @@ export async function sessionFromRequest(req: Request): Promise<SessionInfo | nu
   if (!id || !sig || !safeEqual(sig, sign(id))) return null;
   const s = await prisma.session.findUnique({ where: { id } });
   if (!s || s.expiresAt.getTime() < Date.now()) return null;
+  // Revalidate role against the current allowlist on every request (revoked staff lose access immediately).
+  // Demo sessions (explicit PONGO_DEMO_MODE opt-in) are exempt because their addresses are synthetic.
+  const isDemoAddr = s.address === DEMO_LEAD || s.address === DEMO_FINANCE;
+  const current = roleForAddress(s.address);
+  if (!isDemoAddr && current !== s.role) {
+    if (current === "USER") return null;
+    return { id: s.id, address: s.address, role: current };
+  }
   return { id: s.id, address: s.address, role: s.role as Role };
 }
 

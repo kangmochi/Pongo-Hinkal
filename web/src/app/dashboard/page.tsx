@@ -638,7 +638,7 @@ function ReportDetail({
           alert("Connected wallet must match the triager address to sign its allocation proof");
           return;
         }
-        const msg = ["Pongo payout recipient", `Entity: ${report.programId}`, `Recipient: ${triagerAddr.toLowerCase()}`, `Label: allocation:${report.id}:TRIAGER`].join("\n");
+        const msg = ["Pongo payout recipient", `Entity: ${report.programId}`, `Recipient: ${triagerAddr.toLowerCase()}`, `Label: allocation:${report.id}:TRIAGER:${triAmt.toString()}`].join("\n");
         const sig = (await eth.request({ method: "personal_sign", params: [msg, accounts[0]] })) as string;
         allocations.push({ role: "TRIAGER", amount: triAmt.toString(), recipientAddress: triagerAddr, recipientSignature: sig });
       } else {

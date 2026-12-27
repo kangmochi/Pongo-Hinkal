@@ -44,7 +44,7 @@ jobs:
         run: npm audit --omit=dev || true
 
   e2e:
-    name: API E2E (mock adapter, 114 assertions)
+    name: API E2E (mock adapter)
     runs-on: ubuntu-latest
     needs: web
     defaults:
@@ -67,7 +67,7 @@ jobs:
         run: bash scripts/run-e2e.sh
 
   ui-smoke:
-    name: UI smoke (headless Chrome via CDP, 17 assertions)
+    name: UI smoke (headless Chrome via CDP)
     runs-on: ubuntu-latest
     needs: web
     defaults:

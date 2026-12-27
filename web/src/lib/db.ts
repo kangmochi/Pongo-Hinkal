@@ -12,6 +12,9 @@ function resolveDatabaseUrl(): string {
   if (isVercel && url.startsWith("file:")) {
     throw new Error("Vercel deployments require a durable external DATABASE_URL (PostgreSQL); file: SQLite is not supported");
   }
+  if (process.env.PONGO_MODE === "production" && url.startsWith("file:")) {
+    throw new Error("Production requires a durable external DATABASE_URL (PostgreSQL); file: SQLite is refused");
+  }
   return url;
 }
 

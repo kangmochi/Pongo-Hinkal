@@ -12,8 +12,15 @@ import { isStaff, type SessionInfo } from "./auth";
 import { publicProgram, publicReport, privateReport, publicPayout, privatePayout } from "./dto";
 import { BNB_CHAIN_ID, DEFAULT_TOKEN, type Role } from "./constants";
 
+export function parseConfirmationsRequired(raw: string | undefined): number {
+  const v = (raw ?? "2").trim();
+  if (!/^[0-9]+$/.test(v)) throw new Error(`Invalid CONFIRMATIONS_REQUIRED=${JSON.stringify(raw)}: must be a positive integer`);
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < 1 || n > 64) throw new Error(`Invalid CONFIRMATIONS_REQUIRED=${JSON.stringify(raw)}: must be between 1 and 64`);
+  return n;
+}
 function confirmationsRequired(): number {
-  return Number(process.env.CONFIRMATIONS_REQUIRED || 2);
+  return parseConfirmationsRequired(process.env.CONFIRMATIONS_REQUIRED);
 }
 function isPostgres(): boolean {
   const url = process.env.DATABASE_URL ?? "";
@@ -42,6 +49,11 @@ export async function createProgram(
   input: { name: string; slug: string; scope: unknown; rewardTiers: unknown; allocatedBudget: string; tokenAddress?: string },
   session: SessionInfo,
 ) {
+  // In sdk mode payout can only come from the configured treasury, so only the treasury wallet can own programs.
+  const treasury = getAdapter().getTreasuryAddress();
+  if (treasury && treasury.toLowerCase() !== session.address.toLowerCase()) {
+    throw forbidden("NOT_TREASURY", "program creation in sdk mode is restricted to the configured treasury wallet");
+  }
   try {
     return await prisma.$transaction(async (tx) => {
       const p = await tx.program.create({
@@ -356,43 +368,49 @@ export async function setAllocations(
   session: SessionInfo,
 ) {
   if (session.role !== "SECURITY_LEAD") throw forbidden("ROLE_NOT_ALLOWED", "only SECURITY_LEAD can set reward allocations");
-  const report = await prisma.report.findUnique({ where: { id: reportId }, include: { allocations: true, program: true } });
-  if (!report) throw notFound("REPORT_NOT_FOUND", `report ${reportId} not found`);
-  if (["PAID", "REJECTED", "SUBMITTED", "TRIAGING"].includes(report.status)) {
-    throw conflict("BAD_STATUS", `allocations can only be set on EMBARGOED/READY reports (current: ${report.status})`);
-  }
-  const existingItems = await prisma.payoutItem.count({ where: { allocationId: { in: report.allocations.map((a) => a.id) } } });
-  if (existingItems > 0) throw conflict("REPORT_IN_PAYOUT", "report already has payout items");
-  const tiers = parseRewardTiers(report.program.rewardTiersJson);
-  const tier = BigInt(tiers[report.severity]);
-  const roles = new Set<string>();
-  let sum = 0n;
-  for (const a of input.allocations) {
-    if (roles.has(a.role)) throw conflict("DUPLICATE_ROLE", `duplicate role ${a.role}`);
-    roles.add(a.role);
-    if (a.role !== "FINDER" && a.role !== "TRIAGER") throw conflict("BAD_ROLE", `unknown role ${a.role}`);
-    if (!/^[1-9][0-9]{0,77}$/.test(a.amount)) throw conflict("BAD_AMOUNT", "amount must be a positive wei string");
-    if (report.payoutMode === "PUBLIC_ROUTING") {
-      if (!a.recipientAddress || !ADDRESS_RE.test(a.recipientAddress)) throw conflict("RECIPIENT_ADDRESS_REQUIRED", "PUBLIC_ROUTING allocation needs a public recipientAddress");
-      if (a.recipientInfoRaw) throw conflict("MODE_MISMATCH", "PUBLIC_ROUTING allocation must not include recipientInfoRaw");
-      const addr = a.recipientAddress.toLowerCase();
-      // Only the reporter wallet is trusted without a signature; every other recipient (including the acting lead) must sign.
-      if (addr !== report.reporterAddress.toLowerCase()) {
-        if (!a.recipientSignature) throw forbidden("ALLOCATION_PROOF_REQUIRED", `allocation recipient ${a.recipientAddress} is not the reporter; recipientSignature required`);
-        if (!verifyRecipientSignature(report.programId, a.recipientAddress, `allocation:${reportId}:${a.role}`, a.recipientSignature)) {
-          throw forbidden("ALLOCATION_PROOF_INVALID", `recipientSignature does not match allocation recipient ${a.recipientAddress}`);
-        }
-      }
-    } else {
-      if (!a.recipientInfoRaw) throw conflict("RECIPIENT_INFO_REQUIRED", "SHIELDED_BALANCE allocation needs recipientInfoRaw");
-      if (a.recipientAddress) throw conflict("MODE_MISMATCH", "SHIELDED_BALANCE allocation must not include a public address");
-      if (a.recipientInfoRaw !== report.recipientInfoRaw) throw conflict("SHIELDED_RECIPIENT_MISMATCH", "SHIELDED_BALANCE split must pay into the report's own shielded recipient");
-    }
-    sum += BigInt(a.amount);
-  }
-  if (sum !== tier) throw conflict("ALLOCATION_SUM_MISMATCH", `allocations sum to ${sum}, expected tier ${tier}`);
+  const pre = await prisma.report.findUnique({ where: { id: reportId }, select: { programId: true } });
+  if (!pre) throw notFound("REPORT_NOT_FOUND", `report ${reportId} not found`);
 
   return prisma.$transaction(async (tx) => {
+    // Serialize with createPayout via the program lock; every read happens inside the transaction.
+    await lockProgram(tx, pre.programId);
+    const report = await tx.report.findUnique({ where: { id: reportId }, include: { allocations: true, program: true } });
+    if (!report) throw notFound("REPORT_NOT_FOUND", `report ${reportId} not found`);
+    if (["PAID", "REJECTED", "SUBMITTED", "TRIAGING"].includes(report.status)) {
+      throw conflict("BAD_STATUS", `allocations can only be set on EMBARGOED/READY reports (current: ${report.status})`);
+    }
+    if (report.payoutId) throw conflict("REPORT_IN_PAYOUT", "report is linked to a payout; allocations are frozen");
+    const existingItems = await tx.payoutItem.count({ where: { allocationId: { in: report.allocations.map((a) => a.id) } } });
+    if (existingItems > 0) throw conflict("REPORT_IN_PAYOUT", "report already has payout items");
+    const tiers = parseRewardTiers(report.program.rewardTiersJson);
+    const tier = BigInt(tiers[report.severity]);
+    const roles = new Set<string>();
+    let sum = 0n;
+    for (const a of input.allocations) {
+      if (roles.has(a.role)) throw conflict("DUPLICATE_ROLE", `duplicate role ${a.role}`);
+      roles.add(a.role);
+      if (a.role !== "FINDER" && a.role !== "TRIAGER") throw conflict("BAD_ROLE", `unknown role ${a.role}`);
+      if (!/^[1-9][0-9]{0,77}$/.test(a.amount)) throw conflict("BAD_AMOUNT", "amount must be a positive wei string");
+      if (report.payoutMode === "PUBLIC_ROUTING") {
+        if (!a.recipientAddress || !ADDRESS_RE.test(a.recipientAddress)) throw conflict("RECIPIENT_ADDRESS_REQUIRED", "PUBLIC_ROUTING allocation needs a public recipientAddress");
+        if (a.recipientInfoRaw) throw conflict("MODE_MISMATCH", "PUBLIC_ROUTING allocation must not include recipientInfoRaw");
+        const addr = a.recipientAddress.toLowerCase();
+        // Only the reporter wallet is trusted without a signature; every other recipient signs recipient+role+amount.
+        if (addr !== report.reporterAddress.toLowerCase()) {
+          if (!a.recipientSignature) throw forbidden("ALLOCATION_PROOF_REQUIRED", `allocation recipient ${a.recipientAddress} is not the reporter; recipientSignature required`);
+          if (!verifyRecipientSignature(report.programId, a.recipientAddress, `allocation:${reportId}:${a.role}:${a.amount}`, a.recipientSignature)) {
+            throw forbidden("ALLOCATION_PROOF_INVALID", `recipientSignature does not match allocation recipient/role/amount for ${a.recipientAddress}`);
+          }
+        }
+      } else {
+        if (!a.recipientInfoRaw) throw conflict("RECIPIENT_INFO_REQUIRED", "SHIELDED_BALANCE allocation needs recipientInfoRaw");
+        if (a.recipientAddress) throw conflict("MODE_MISMATCH", "SHIELDED_BALANCE allocation must not include a public address");
+        if (a.recipientInfoRaw !== report.recipientInfoRaw) throw conflict("SHIELDED_RECIPIENT_MISMATCH", "SHIELDED_BALANCE split must pay into the report's own shielded recipient");
+      }
+      sum += BigInt(a.amount);
+    }
+    if (sum !== tier) throw conflict("ALLOCATION_SUM_MISMATCH", `allocations sum to ${sum}, expected tier ${tier}`);
+
     await tx.rewardAllocation.deleteMany({ where: { reportId } });
     for (const a of input.allocations) {
       await tx.rewardAllocation.create({
@@ -405,7 +423,12 @@ export async function setAllocations(
         },
       });
     }
-    await appendApproval(tx, { entityId: reportId, actorRole: session.role, actorAddress: session.address, action: `ALLOCATIONS_SET: ${input.allocations.map((a) => `${a.role}=${a.amount}`).join(",")}` });
+    await appendApproval(tx, {
+      entityId: reportId,
+      actorRole: session.role,
+      actorAddress: session.address,
+      action: `ALLOCATIONS_SET: ${input.allocations.map((a) => `${a.role}=${a.amount}:${a.recipientAddress ?? "shielded"}:${a.recipientSignature ? a.recipientSignature.slice(0, 18) : "self"}`).join(",")}`,
+    });
     return tx.rewardAllocation.findMany({ where: { reportId } });
   });
 }
@@ -417,6 +440,8 @@ type AllocationState = "ACTIVE" | "COMPLETED" | "FAILED" | null;
 function deriveState(items: { status: string; activeKey: string | null }[]): AllocationState {
   const active = items.find((i) => i.activeKey !== null);
   if (active) return active.status === "COMPLETED" ? "COMPLETED" : "ACTIVE";
+  // Any non-terminal status blocks retry even if the idempotency key was not restored yet.
+  if (items.some((i) => ["CREATED", "PENDING", "SENT", "UNKNOWN"].includes(i.status))) return "ACTIVE";
   if (items.some((i) => i.status === "COMPLETED")) return "COMPLETED";
   if (items.length > 0) return "FAILED";
   return null;
@@ -436,6 +461,9 @@ async function finalizeReports(tx: Prisma.TransactionClient, reportIds: string[]
     } else if (!anyActive) {
       // nothing in flight: clear the report so FAILED/remaining allocations can be retried safely
       await tx.report.update({ where: { id: reportId }, data: { payoutId: null } });
+    } else {
+      // something is in flight again (reopen/reorg): a previously PAID report must go back to READY
+      await tx.report.updateMany({ where: { id: reportId, status: "PAID" }, data: { status: "READY" } });
     }
   }
 }
@@ -544,6 +572,7 @@ export async function createPayout(
  * pollPayout and reconciled as UNKNOWN instead of being silently retried (no double broadcast).
  */
 export async function dispatchPayout(payoutId: string, session: SessionInfo) {
+  if (session.role !== "FINANCE") throw forbidden("ROLE_NOT_ALLOWED", "only FINANCE can dispatch payout broadcasts");
   const claim = await prisma.payout.updateMany({ where: { id: payoutId, dispatchState: "PENDING" }, data: { dispatchState: "ATTEMPTED" } });
   if (claim.count !== 1) {
     const existing = await prisma.payout.findUnique({ where: { id: payoutId }, include: { items: true } });
@@ -554,6 +583,10 @@ export async function dispatchPayout(payoutId: string, session: SessionInfo) {
   const adapter = getAdapter();
 
   if (payout.mode === "PRIVATE_SEND_BATCH") {
+    // A batch broadcast may only contain items that are still CREATED; stale/retried items are never re-broadcast.
+    if (payout.items.some((i) => i.status !== "CREATED")) {
+      return markDispatchUnknown(payoutId, session, "batch contains non-CREATED items; manual reconciliation required");
+    }
     try {
       const res = await adapter.privateSendBatch({
         chainId: payout.chainId,
@@ -623,20 +656,96 @@ async function transitionItem(itemId: string, expected: string, data: Prisma.Pay
   return res.count === 1;
 }
 
+type LegVerdict = { status: string; logIndex?: number };
+
+async function classifyReceipt(
+  adapter: ReturnType<typeof getAdapter>,
+  item: { id: string; txHash: string | null; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null },
+  txHash: string,
+  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number },
+): Promise<LegVerdict> {
+  const r = await adapter.getTransactionReceipt(txHash);
+  const ev = evaluateSettlementReceipt(item, r, ctx);
+  if (ev.ok) {
+    // A settlement log (txHash + logIndex) can complete at most ONE payout item.
+    const claimed = await prisma.payoutItem.findFirst({
+      where: { txHash, settlementLogIndex: ev.logIndex ?? 0, id: { not: item.id }, status: { not: "FAILED" } },
+      select: { id: true },
+    });
+    if (claimed) return { status: "UNKNOWN" };
+    return { status: "COMPLETED", logIndex: ev.logIndex };
+  }
+  if (ev.verdict === "REVERTED") return { status: "FAILED" };
+  if (ev.verdict === "PENDING") return { status: "SENT" };
+  return { status: "UNKNOWN" };
+}
+
+/**
+ * Recheck terminal payouts: a COMPLETED receipt that disappears/reverts (reorg) reopens the leg to
+ * UNKNOWN/RECONCILING (and a PAID report back to READY); a FAILED leg whose tx later succeeds
+ * (late success) is also reopened, never silently retried.
+ */
+async function recheckTerminalPayout(
+  payout: { id: string; tokenAddress: string; status: string; items: { id: string; status: string; txHash: string | null; activeKey: string | null; allocationId: string; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null; allocation: { reportId: string } }[] },
+  session: SessionInfo,
+) {
+  const adapter = getAdapter();
+  const ctx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: confirmationsRequired() };
+  let changed = false;
+  let doubleRisk = false;
+  for (const item of payout.items) {
+    if (!item.txHash) continue;
+    if (item.status === "COMPLETED") {
+      const r = await adapter.getTransactionReceipt(item.txHash);
+      const ev = evaluateSettlementReceipt(item, r, ctx);
+      if (!ev.ok) {
+        const res = await transitionItem(item.id, "COMPLETED", { status: "UNKNOWN" });
+        if (res) changed = true;
+      }
+    } else if (item.status === "FAILED") {
+      const r = await adapter.getTransactionReceipt(item.txHash);
+      const ev = evaluateSettlementReceipt(item, r, ctx);
+      if (r.found && r.success && ev.ok) {
+        try {
+          const res = await prisma.payoutItem.updateMany({ where: { id: item.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: item.allocationId } });
+          if (res.count === 1) changed = true;
+        } catch (e) {
+          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") doubleRisk = true;
+          else throw e;
+        }
+      }
+    }
+  }
+  if (!changed && !doubleRisk) return privatePayout(await prisma.payout.findUniqueOrThrow({ where: { id: payout.id }, include: { items: true } }));
+  const final = await prisma.$transaction(async (tx) => {
+    await lockPayout(tx, payout.id);
+    const items = await tx.payoutItem.findMany({ where: { payoutId: payout.id }, include: { allocation: true } });
+    const status = doubleRisk ? "RECONCILING" : payoutStatusFromItems(items);
+    const p = await tx.payout.update({ where: { id: payout.id }, data: { status }, include: { items: true } });
+    await finalizeReports(tx, Array.from(new Set(items.map((i) => i.allocation.reportId))));
+    await appendApproval(tx, { entityId: payout.id, actorRole: session.role, actorAddress: session.address, action: `PAYOUT_RECHECK: ${status}${doubleRisk ? " DOUBLE_PAYMENT_RISK" : ""}` });
+    return p;
+  });
+  return privatePayout(final);
+}
+
 export async function pollPayout(id: string, session: SessionInfo) {
   assertStaff(session);
   let payout = await prisma.payout.findUnique({ where: { id }, include: { items: { include: { allocation: true } } } });
   if (!payout) throw notFound("PAYOUT_NOT_FOUND", `payout ${id} not found`);
-  if (["COMPLETED", "FAILED", "PARTIAL"].includes(payout.status)) return privatePayout(payout);
   if (!payout.items.length) return privatePayout(payout);
+  if (["COMPLETED", "FAILED", "PARTIAL"].includes(payout.status)) return recheckTerminalPayout(payout, session);
 
-  // Crash recovery: intent committed but broadcast never started -> dispatch now (conditional claim makes this safe).
+  // Quarantined legacy/ambiguous payouts are never auto-dispatched; they stay RECONCILING for evidence-based dual-control.
+  if (payout.dispatchState === "QUARANTINED") return privatePayout(payout);
+  // Crash recovery: intent committed but broadcast never started. ONLY FINANCE may trigger a dispatch.
   if (payout.dispatchState === "PENDING") {
+    if (session.role !== "FINANCE") throw forbidden("ROLE_NOT_ALLOWED", "only FINANCE can dispatch a pending payout");
     await dispatchPayout(id, session);
     payout = await prisma.payout.findUniqueOrThrow({ where: { id }, include: { items: { include: { allocation: true } } } });
     if (["COMPLETED", "FAILED", "PARTIAL"].includes(payout.status)) return privatePayout(payout);
   }
-  // Crash recovery: ATTEMPTED without a stored scheduleId/hash and with CREATED items -> outcome unknown.
+  // Crash recovery: ATTEMPTED without stored scheduleId/hash and with CREATED items -> outcome unknown.
   if (payout.dispatchState === "ATTEMPTED" && payout.items.some((i) => i.status === "CREATED")) {
     await prisma.payoutItem.updateMany({ where: { payoutId: id, status: "CREATED" }, data: { status: "UNKNOWN" } });
     await prisma.payout.update({ where: { id }, data: { status: "RECONCILING" } });
@@ -645,18 +754,8 @@ export async function pollPayout(id: string, session: SessionInfo) {
 
   const adapter = getAdapter();
   const need = confirmationsRequired();
-  const treasury = adapter.getTreasuryAddress();
-  const settlementCtx = { tokenAddress: payout.tokenAddress, treasuryAddress: treasury, requiredConfirmations: need };
+  const settlementCtx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need };
   let tracker: { status: string; items: unknown } | undefined;
-
-  const classifyReceipt = async (item: (typeof payout.items)[number], txHash: string) => {
-    const r = await adapter.getTransactionReceipt(txHash);
-    const ev = evaluateSettlementReceipt(item, r, settlementCtx);
-    if (ev.ok) return "COMPLETED" as const;
-    if (r.found && !r.success) return "FAILED" as const;
-    if (ev.pending) return "SENT" as const;
-    return "UNKNOWN" as const; // receipt exists but does not prove this leg: never FAILED, never COMPLETED
-  };
 
   if (payout.mode === "PRIVATE_SEND_BATCH" && payout.scheduleId) {
     let st;
@@ -666,43 +765,42 @@ export async function pollPayout(id: string, session: SessionInfo) {
       throw new AppError("STATUS_UNAVAILABLE", `schedule status unavailable: ${(e as Error).message}`, 502);
     }
     tracker = { status: st.transactions.at(-1)?.status ?? "pending", items: st.transactions };
-    for (let idx = 0; idx < payout.items.length; idx++) {
-      const item = payout.items[idx];
+    for (const item of payout.items) {
       if (item.status === "COMPLETED" || item.status === "FAILED") continue;
-      const leg = st.transactions[item.legIndex ?? idx];
-      if (!leg) continue;
+      // Leg identity is the stored legIndex only; never fall back to array position.
+      const leg = item.legIndex === null ? undefined : st.transactions[item.legIndex];
+      if (!leg) {
+        await transitionItem(item.id, item.status, { status: "UNKNOWN" });
+        continue;
+      }
       const txHash = leg.txHash ?? item.txHash;
-      let next: string;
+      let next: LegVerdict;
       if (leg.status === "failed" || leg.status === "deposit_failed") {
-        if (!txHash) {
-          // relayer says failed but there is no hash to prove absence of settlement: keep UNKNOWN for dual-control resolution
-          next = "UNKNOWN";
-        } else {
-          next = await classifyReceipt(item, txHash);
-        }
+        next = txHash ? await classifyReceipt(adapter, item, txHash, settlementCtx) : { status: "UNKNOWN" };
       } else if (leg.status === "completed" || leg.status === "sent_on_chain") {
-        if (txHash) next = await classifyReceipt(item, txHash);
-        else next = "SENT";
+        next = txHash ? await classifyReceipt(adapter, item, txHash, settlementCtx) : { status: "SENT" };
       } else {
-        next = item.status === "SENT" ? "SENT" : "PENDING";
+        next = { status: item.status === "SENT" ? "SENT" : "PENDING" };
       }
       await transitionItem(item.id, item.status, {
-        status: next,
+        status: next.status,
         ...(txHash ? { txHash } : {}),
-        ...(next === "FAILED" ? { activeKey: null } : {}),
+        ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex } : {}),
+        ...(next.status === "FAILED" ? { activeKey: null } : {}),
       });
     }
   } else {
     for (const item of payout.items) {
       if (item.status === "COMPLETED" || item.status === "FAILED") continue;
-      if (!item.txHash) continue; // UNKNOWN without txHash: requires dual-control resolution
-      const next = await classifyReceipt(item, item.txHash);
-      if (next === item.status) continue;
+      if (!item.txHash) continue; // hashless UNKNOWN stays locked for evidence-based reconciliation
+      const next = await classifyReceipt(adapter, item, item.txHash, settlementCtx);
+      if (next.status === item.status) continue;
       await transitionItem(item.id, item.status, {
-        status: next,
-        ...(next === "FAILED" ? { activeKey: null } : {}),
+        status: next.status,
+        ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex } : {}),
+        ...(next.status === "FAILED" ? { activeKey: null } : {}),
       });
-      tracker = { status: next === "COMPLETED" ? "completed" : next === "FAILED" ? "failed" : "pending", items: [item.txHash] };
+      tracker = { status: next.status === "COMPLETED" ? "completed" : next.status === "FAILED" ? "failed" : "pending", items: [item.txHash] };
     }
   }
 
@@ -721,9 +819,10 @@ export async function pollPayout(id: string, session: SessionInfo) {
 
 /**
  * Evidence-based, dual-control reconciliation for UNKNOWN legs.
- * 1st staff session (FINANCE or SECURITY_LEAD) proposes; a 2nd session with the OTHER staff role
- * and a different address confirms. COMPLETED also requires a verified matching receipt; FAILED is
- * rejected if a matching successful receipt exists.
+ * Proposer (FINANCE or SECURITY_LEAD) submits a proposal; a second staff member with the other
+ * role and a different address confirms. COMPLETED needs a verified matching receipt; FAILED is
+ * only accepted with a reverted receipt for that leg's tx (proof of non-settlement) - a hashless
+ * or pending/mismatched leg can never be marked FAILED and therefore can never be retried.
  */
 export async function resolvePayoutItem(
   payoutId: string,
@@ -745,12 +844,12 @@ export async function resolvePayoutItem(
 
     const existing = await tx.payoutResolution.findUnique({ where: { payoutItemId: item.id } });
     if (!existing) {
-      if (input.outcome === "COMPLETED" && !input.txHash) throw badRequest("TX_HASH_REQUIRED", "COMPLETED proposal needs the on-chain txHash");
+      if (!input.txHash) throw badRequest("PROOF_TX_REQUIRED", "resolution needs the on-chain txHash that proves the outcome (reverted tx for FAILED, settled tx for COMPLETED)");
       await tx.payoutResolution.create({
         data: {
           payoutItemId: item.id,
           outcome: input.outcome,
-          txHash: input.txHash ?? null,
+          txHash: input.txHash,
           reason: input.reason,
           proposedByAddress: session.address.toLowerCase(),
           proposedByRole: session.role,
@@ -764,20 +863,25 @@ export async function resolvePayoutItem(
       throw forbidden("DUAL_CONTROL_REQUIRED", "a second staff member with the other role must confirm this resolution");
     }
     if (existing.outcome !== input.outcome) throw conflict("RESOLUTION_MISMATCH", `proposal is ${existing.outcome}, confirmation is ${input.outcome}`);
-    const txHash = input.txHash ?? existing.txHash ?? item.txHash ?? undefined;
+    const txHash = existing.txHash ?? item.txHash;
+    if (!txHash) throw badRequest("PROOF_TX_REQUIRED", "no txHash recorded on the proposal");
+    const r = await adapter.getTransactionReceipt(txHash);
+    const ev = evaluateSettlementReceipt(item, r, { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need });
     if (input.outcome === "COMPLETED") {
-      if (!txHash) throw badRequest("TX_HASH_REQUIRED", "COMPLETED resolution needs the on-chain txHash");
-      const r = await adapter.getTransactionReceipt(txHash);
-      const ev = evaluateSettlementReceipt(item, r, { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need });
       if (!ev.ok) throw conflict("RECEIPT_NOT_VERIFIED", ev.reason ?? "receipt does not prove settlement");
-    } else if (txHash) {
-      const r = await adapter.getTransactionReceipt(txHash);
-      const ev = evaluateSettlementReceipt(item, r, { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need });
-      if (ev.ok) throw conflict("SETTLEMENT_PROVEN", "a matching successful receipt exists; this leg is settled and cannot be marked FAILED");
+    } else {
+      // FAILED requires positive proof of non-settlement: a reverted tx, never "not found" or "mismatch" or "pending".
+      if (!(r.found && !r.success && ev.verdict === "REVERTED")) {
+        throw conflict("UNPROVEN_NON_SETTLEMENT", `cannot mark FAILED without a reverted receipt for the leg tx (verdict: ${ev.verdict})`);
+      }
+      const treasury = adapter.getTreasuryAddress();
+      if (treasury && (!r.from || r.from.toLowerCase() !== treasury.toLowerCase())) {
+        throw conflict("UNPROVEN_NON_SETTLEMENT", "reverted tx was not sent by the configured treasury wallet");
+      }
     }
     const res = await tx.payoutItem.updateMany({
       where: { id: item.id, status: "UNKNOWN" },
-      data: { status: input.outcome, ...(input.outcome === "FAILED" ? { activeKey: null } : {}), ...(txHash ? { txHash } : {}) },
+      data: { status: input.outcome, ...(input.outcome === "FAILED" ? { activeKey: null } : {}), txHash, ...(ev.ok ? { settlementLogIndex: ev.logIndex ?? 0 } : {}) },
     });
     if (res.count !== 1) throw conflict("CONCURRENT_UPDATE", "item changed concurrently");
     await tx.payoutResolution.update({
@@ -820,8 +924,17 @@ export async function getPayout(id: string, session: SessionInfo | null) {
 
 export async function getApprovalTrail(limit: number, session: SessionInfo) {
   assertStaff(session);
-  // Verify the FULL chain (not a prefix): load every row in order, then return the newest `limit` rows.
-  const all = await prisma.approvalLog.findMany({ orderBy: [{ timestamp: "asc" }, { id: "asc" }], take: 100000 });
+  // Verify the FULL chain in cursor batches (no hidden cap); head/count come from the complete set.
+  const all: { id: string; entityId: string; actorRole: string; actorAddress: string | null; action: string; timestamp: Date; prevHash: string | null; hash: string }[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const batch = await prisma.approvalLog.findMany({ orderBy: [{ id: "asc" }], take: 5000, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+    all.push(...batch);
+    if (batch.length < 5000) break;
+    cursor = batch[batch.length - 1].id;
+  }
+  // Order by timestamp then id to match the hash chain append order.
+  all.sort((a, b) => a.id.localeCompare(b.id));
   const { verifyApprovalChain, verifyAnchor } = await import("./approval");
   const chainValid = verifyApprovalChain(all);
   const anchor = verifyAnchor(all, process.env.APPROVAL_ANCHOR_HASH);

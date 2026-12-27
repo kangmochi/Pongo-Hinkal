@@ -96,6 +96,9 @@ model PayoutItem {
   amount           String
   status           String   @default("CREATED")
   txHash           String?
+  // unique settlement identity: (txHash, settlementLogIndex) can complete at most one item
+  settlementLogIndex Int?
+  resolution       PayoutResolution?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -117,6 +120,7 @@ model ApprovalLog {
 model PayoutResolution {
   id                 String   @id @default(cuid())
   payoutItemId       String   @unique
+  payoutItem         PayoutItem @relation(fields: [payoutItemId], references: [id])
   outcome            String
   txHash             String?
   reason             String

@@ -20,10 +20,16 @@ CREATE INDEX IF NOT EXISTS "Report_payoutId_idx" ON "Report"("payoutId");
 ALTER TABLE "Payout" ADD COLUMN IF NOT EXISTS "dispatchState" TEXT NOT NULL DEFAULT 'PENDING';
 UPDATE "Payout" SET "dispatchState" = 'DISPATCHED'
 WHERE "dispatchState" = 'PENDING' AND ("scheduleId" IS NOT NULL OR "txHash" IS NOT NULL OR "depositTxHash" IS NOT NULL);
+-- Legacy rows with no hash at all: crash window, outcome ambiguous. QUARANTINE them (never auto-dispatch on poll).
+UPDATE "Payout" SET "dispatchState" = 'QUARANTINED', status = 'RECONCILING'
+WHERE "dispatchState" = 'PENDING' AND "scheduleId" IS NULL AND "txHash" IS NULL AND "depositTxHash" IS NULL;
+UPDATE "PayoutItem" SET status = 'UNKNOWN'
+WHERE "payoutId" IN (SELECT id FROM "Payout" WHERE "dispatchState" = 'QUARANTINED') AND status = 'CREATED';
 
 -- 4) PayoutItem.activeKey / legIndex with backfill from legacy rows.
 ALTER TABLE "PayoutItem" ADD COLUMN IF NOT EXISTS "activeKey" TEXT;
 ALTER TABLE "PayoutItem" ADD COLUMN IF NOT EXISTS "legIndex" INTEGER;
+ALTER TABLE "PayoutItem" ADD COLUMN IF NOT EXISTS "settlementLogIndex" INTEGER;
 UPDATE "PayoutItem" SET "activeKey" = "allocationId" WHERE "activeKey" IS NULL AND status <> 'FAILED';
 UPDATE "PayoutItem" t SET "legIndex" = s.rn - 1
 FROM (SELECT id, row_number() OVER (PARTITION BY "payoutId" ORDER BY "createdAt", id) AS rn FROM "PayoutItem") s
@@ -50,7 +56,8 @@ CREATE TABLE IF NOT EXISTS "PayoutResolution" (
   "status" TEXT NOT NULL DEFAULT 'PENDING',
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
-  CONSTRAINT "PayoutResolution_pkey" PRIMARY KEY ("id")
+  CONSTRAINT "PayoutResolution_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "PayoutResolution_payoutItemId_fkey" FOREIGN KEY ("payoutItemId") REFERENCES "PayoutItem"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "PayoutResolution_payoutItemId_key" ON "PayoutResolution"("payoutItemId");
 

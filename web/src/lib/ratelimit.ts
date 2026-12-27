@@ -23,12 +23,23 @@ function clientIp(req: Request): string {
  * Fixed-window in-memory rate limiter (per IP + route scope).
  * Per-instance only; pair with an edge/WAF limiter for multi-instance serverless deployments.
  */
+export function parseRateLimit(raw: string | undefined, fallback = 120): number {
+  const v = (raw ?? "").trim();
+  if (v === "") return fallback;
+  if (!/^[0-9]+$/.test(v)) return fallback;
+  const n = Number(v);
+  return n >= 1 && n <= 100000 ? n : fallback;
+}
+
 export function enforceRateLimit(req: Request, scope: string, limitOverride?: number): void {
   if (process.env.RATE_LIMIT_DISABLED === "1") return;
-  const limit = limitOverride ?? Number(process.env.RATE_LIMIT_PER_MIN || 120);
+  const limit = limitOverride ?? parseRateLimit(process.env.RATE_LIMIT_PER_MIN);
   const windowMs = 60_000;
   const key = `${scope}:${clientIp(req)}`;
   const now = Date.now();
+  if (buckets.size > 5000) {
+    for (const [k, v] of buckets) if (v.resetAt <= now) buckets.delete(k);
+  }
   const b = buckets.get(key);
   if (!b || b.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });

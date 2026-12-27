@@ -8,7 +8,7 @@ import { MockHinkalAdapter } from "../src/lib/hinkal/mock";
 import { AppError } from "../src/lib/errors";
 import { parseUnitsStrict, UINT256_MAX } from "../src/lib/money";
 import { evaluateFundingEvidence, evaluateSettlementReceipt, HINKAL_BSC_ADDRESSES, NATIVE_TOKEN } from "../src/lib/funding";
-import { classifyAudit } from "../src/lib/services";
+import { classifyAudit, parseConfirmationsRequired } from "../src/lib/services";
 import { verifyApprovalChain, verifyAnchor } from "../src/lib/approval";
 import { enforceRateLimit } from "../src/lib/ratelimit";
 import { loginMessage } from "../src/lib/auth";
@@ -288,10 +288,12 @@ describe("funding evidence (round 3)", () => {
     chainId: 56,
     from: owner,
     to: hinkal,
-    transfers: [{ token: assetAddr, from: owner, to: hinkal, amount: (100n * U).toString() }],
+    transfers: [{ token: assetAddr, from: owner, to: hinkal, amount: (100n * U).toString(), logIndex: 0 }],
+    logEmitters: [hinkal],
   };
   it("accepts a full-budget shield in the right token from the treasury/owner wallet", () => {
     expect(evaluateFundingEvidence(ev, req).ok).toBe(true);
+    expect(evaluateFundingEvidence({ ...ev, logEmitters: [], to: "0x" + "22".repeat(20) }, req).ok).toBe(false);
   });
   it("rejects wrong chain, wrong sender, wrong token, non-Hinkal target, insufficient amount, low confirmations, reverted, missing", () => {
     expect(evaluateFundingEvidence({ ...ev, chainId: 1 }, req).ok).toBe(false);
@@ -317,7 +319,7 @@ describe("settlement receipt verification (round 3)", () => {
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
   const ctx = { tokenAddress: assetAddr, treasuryAddress: treasury, requiredConfirmations: 2 };
   const item = { recipientAddress: recipient, amount: "500", recipientInfoRaw: null };
-  const receipt = { found: true, success: true, confirmations: 3, from: treasury, to: hinkal, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "500" }] };
+  const receipt = { found: true, success: true, confirmations: 3, from: treasury, to: hinkal, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "500", logIndex: 0 }] };
   it("accepts a matching transfer to the intended recipient with enough confirmations", () => {
     expect(evaluateSettlementReceipt(item, receipt, ctx).ok).toBe(true);
   });
@@ -327,13 +329,25 @@ describe("settlement receipt verification (round 3)", () => {
     expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], amount: "501" }] }, ctx).ok).toBe(false);
     expect(evaluateSettlementReceipt(item, { ...receipt, confirmations: 1 }, ctx).ok).toBe(false);
     expect(evaluateSettlementReceipt(item, { ...receipt, success: false }, ctx).ok).toBe(false);
-    expect(evaluateSettlementReceipt(item, { ...receipt, found: false }, ctx).ok).toBe(false);
+    const nf = evaluateSettlementReceipt(item, { ...receipt, found: false }, ctx);
+    expect(nf.ok).toBe(false);
+    expect(nf.verdict).toBe("NOT_FOUND");
+    expect(evaluateSettlementReceipt(item, { ...receipt, success: false }, ctx).verdict).toBe("REVERTED");
+    expect(evaluateSettlementReceipt(item, { ...receipt, from: null }, ctx).verdict).toBe("MISMATCH");
     expect(evaluateSettlementReceipt(item, { ...receipt, from: "0x3333333333333333333333333333333333333333" }, ctx).ok).toBe(false);
   });
   it("shielded leg requires a matching transfer into a Hinkal contract", () => {
     const shielded = { recipientAddress: null, amount: "777", recipientInfoRaw: INFO };
-    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: assetAddr, from: treasury, to: hinkal, amount: "777" }] }, ctx).ok).toBe(true);
-    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "777" }] }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: assetAddr, from: treasury, to: hinkal, amount: "777", logIndex: 0 }] }, ctx).ok).toBe(true);
+    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "777", logIndex: 0 }] }, ctx).ok).toBe(false);
+  });
+});
+
+describe("config parsing (round 4)", () => {
+  it("CONFIRMATIONS_REQUIRED invalid values fail closed instead of NaN", () => {
+    expect(parseConfirmationsRequired(undefined)).toBe(2);
+    expect(parseConfirmationsRequired("3")).toBe(3);
+    for (const bad of ["NaN", "0", "-1", "1.5", "abc", "999"]) expect(() => parseConfirmationsRequired(bad), bad).toThrow();
   });
 });
 

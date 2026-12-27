@@ -14,7 +14,7 @@ export class MockHinkalAdapter implements HinkalAdapter {
   private schedules = new Map<string, { chainId: number; polls: number; recipients: string[]; amounts: string[]; token: string; failLegs: boolean[] }>();
   /** recipient keys whose first leg is forced to fail (test hook: address ending "dead" fails once) */
   private failedOnce = new Set<string>();
-  private txs = new Map<string, { polls: number; token: string; amount: string; to: string; from: string }>();
+  private txs = new Map<string, { polls: number; token: string; amount: string; to: string; from: string; revert?: boolean; reorgAfter?: number; lateSuccessPolls?: number }>();
   private static TREASURY = "0x" + "70".repeat(20);
   private static HINKAL = Array.from(HINKAL_BSC_ADDRESSES)[0];
 
@@ -22,7 +22,7 @@ export class MockHinkalAdapter implements HinkalAdapter {
     return "0x" + createHash("sha256").update(parts.join("|")).digest("hex");
   }
 
-  private track(txHash: string, meta?: { token: string; amount: string; to: string; from?: string }): string {
+  private track(txHash: string, meta?: { token: string; amount: string; to: string; from?: string; revert?: boolean; reorgAfter?: number; lateSuccessPolls?: number }): string {
     if (!this.txs.has(txHash)) {
       this.txs.set(txHash, {
         polls: 0,
@@ -30,6 +30,9 @@ export class MockHinkalAdapter implements HinkalAdapter {
         amount: meta?.amount ?? "0",
         to: meta?.to ?? MockHinkalAdapter.HINKAL,
         from: meta?.from ?? MockHinkalAdapter.TREASURY,
+        ...(meta?.revert ? { revert: true } : {}),
+        ...(meta?.reorgAfter ? { reorgAfter: meta.reorgAfter } : {}),
+        ...(meta?.lateSuccessPolls ? { lateSuccessPolls: meta.lateSuccessPolls } : {}),
       });
     }
     return txHash;
@@ -51,9 +54,9 @@ export class MockHinkalAdapter implements HinkalAdapter {
     );
     const scheduleId = "mock-" + randomUUID();
     const failLegs = args.amounts.map((amount) => {
-      if (!amount.endsWith("77")) return false;
+      if (!/77$|88$/.test(amount)) return false;
       const key = `modea:${amount}`;
-      if (this.failedOnce.has(key)) return false; // first schedule fails these legs permanently; retry succeeds
+      if (this.failedOnce.has(key)) return false; // first schedule fails these legs; retry succeeds
       this.failedOnce.add(key);
       return true;
     });
@@ -73,8 +76,17 @@ export class MockHinkalAdapter implements HinkalAdapter {
       chainId: s.chainId,
       transactions: s.recipients.map((recipient, i) => {
         const legStatus: SendStatusValue = s.failLegs[i] ? "failed" : status;
-        const legHash = legStatus === "sent_on_chain" || legStatus === "completed"
-          ? this.track(MockHinkalAdapter.hash("payout", scheduleId, String(i)), { token: s.token, amount: s.amounts[i], to: recipient })
+        const amt = s.amounts[i] ?? "";
+        const shouldTrack = legStatus === "sent_on_chain" || legStatus === "completed" || s.failLegs[i];
+        const legHash = shouldTrack
+          ? this.track(MockHinkalAdapter.hash("payout", scheduleId, String(i)), {
+              token: s.token,
+              amount: amt,
+              to: recipient,
+              ...(s.failLegs[i] && (amt.endsWith("88") || amt.endsWith("66")) ? { revert: true } : {}),
+              ...(amt.endsWith("99") ? { reorgAfter: 2 } : {}),
+              ...(s.failLegs[i] && amt.endsWith("66") ? { lateSuccessPolls: 2 } : {}),
+            })
           : null;
         return { status: legStatus, scheduledTime: now, txHash: legHash };
       }),
@@ -112,13 +124,15 @@ export class MockHinkalAdapter implements HinkalAdapter {
     const t = this.txs.get(txHash);
     if (!t) return { found: false, success: false, confirmations: 0, from: null, to: null, transfers: [] };
     t.polls += 1;
+    if (t.reorgAfter && t.polls > t.reorgAfter) return { found: false, success: false, confirmations: 0, from: null, to: null, transfers: [] };
+    const success = t.revert ? (t.lateSuccessPolls ? t.polls > t.lateSuccessPolls : false) : true;
     return {
       found: true,
-      success: true,
+      success,
       confirmations: t.polls,
       from: t.from,
       to: t.to,
-      transfers: [{ token: t.token, from: t.from, to: t.to, amount: t.amount }],
+      transfers: success ? [{ token: t.token, from: t.from, to: t.to, amount: t.amount, logIndex: 0 }] : [],
     };
   }
 
@@ -127,7 +141,7 @@ export class MockHinkalAdapter implements HinkalAdapter {
    * any well-formed hash is treated as a confirmed shield matching the requested token/amount/owner.
    */
   async getFundingEvidence(txHash: string, req: { from: string; token: string; minAmount: string }): Promise<FundingEvidence> {
-    if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) return { found: false, success: false, confirmations: 0, chainId: null, from: null, to: null, transfers: [] };
+    if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) return { found: false, success: false, confirmations: 0, chainId: null, from: null, to: null, transfers: [], logEmitters: [] };
     return {
       found: true,
       success: true,
@@ -135,7 +149,8 @@ export class MockHinkalAdapter implements HinkalAdapter {
       chainId: 56,
       from: req.from,
       to: MockHinkalAdapter.HINKAL,
-      transfers: [{ token: req.token, from: req.from, to: MockHinkalAdapter.HINKAL, amount: req.minAmount }],
+      transfers: [{ token: req.token, from: req.from, to: MockHinkalAdapter.HINKAL, amount: req.minAmount, logIndex: 0 }],
+      logEmitters: [MockHinkalAdapter.HINKAL],
     };
   }
 

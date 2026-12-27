@@ -5,7 +5,7 @@
  * - Settlement: a payout leg receipt must prove success, enough confirmations, and a token
  *   transfer of the exact payout amount to the intended recipient (or into Hinkal for shielded legs).
  */
-export type TransferLog = { token: string; from: string; to: string; amount: string };
+export type TransferLog = { token: string; from: string; to: string; amount: string; logIndex: number };
 
 export type FundingEvidence = {
   found: boolean;
@@ -15,6 +15,8 @@ export type FundingEvidence = {
   from: string | null;
   to: string | null;
   transfers: TransferLog[];
+  /** addresses that emitted logs in the tx (proves contract interaction, not just a plain transfer) */
+  logEmitters: string[];
 };
 
 export const HINKAL_BSC_ADDRESSES = new Set([
@@ -57,6 +59,13 @@ export function evaluateFundingEvidence(ev: FundingEvidence, req: FundingRequire
   if (total < BigInt(req.minAmount)) {
     return { ok: false, reason: `funding transfers into Hinkal total ${total}, below allocated budget ${req.minAmount} in token ${req.tokenAddress}` };
   }
+  // A plain ERC-20 transfer to a Hinkal address is NOT a shield: the tx must call/emit from a Hinkal contract.
+  const touchedHinkalContract =
+    (ev.to ? HINKAL_BSC_ADDRESSES.has(ev.to.toLowerCase()) : false) ||
+    ev.logEmitters.some((a) => HINKAL_BSC_ADDRESSES.has(a.toLowerCase()));
+  if (!touchedHinkalContract) {
+    return { ok: false, reason: "funding tx does not call or emit logs from a Hinkal contract (plain transfer is not a shield)" };
+  }
   return { ok: true };
 }
 
@@ -69,29 +78,29 @@ export type SettlementReceipt = {
   to: string | null;
   transfers: TransferLog[];
 };
+export type SettlementVerdict = "SETTLED" | "PENDING" | "REVERTED" | "MISMATCH" | "NOT_FOUND";
 
 export function evaluateSettlementReceipt(
   item: SettlementItem,
   receipt: SettlementReceipt,
   ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number },
-): { ok: boolean; reason?: string; pending?: boolean } {
-  if (!receipt.found) return { ok: false, pending: true, reason: "receipt not found yet" };
-  if (!receipt.success) return { ok: false, reason: "transaction reverted" };
-  if (receipt.confirmations < ctx.requiredConfirmations) return { ok: false, pending: true, reason: `only ${receipt.confirmations} confirmations` };
+): { ok: boolean; verdict: SettlementVerdict; reason?: string; logIndex?: number } {
+  if (!receipt.found) return { ok: false, verdict: "NOT_FOUND", pending: true, reason: "receipt not found yet" } as any;
+  if (!receipt.success) return { ok: false, verdict: "REVERTED", reason: "transaction reverted" };
+  if (ctx.treasuryAddress && (!receipt.from || receipt.from.toLowerCase() !== ctx.treasuryAddress.toLowerCase())) {
+    return { ok: false, verdict: "MISMATCH", reason: "settlement transaction sender is not the configured treasury wallet" };
+  }
+  if (receipt.confirmations < ctx.requiredConfirmations) return { ok: false, verdict: "PENDING", reason: `only ${receipt.confirmations} confirmations` };
   const token = ctx.tokenAddress.toLowerCase();
   const amt = BigInt(item.amount);
   const match = receipt.transfers.find((t) => {
     if (t.token.toLowerCase() !== token) return false;
     if (!/^[0-9]+$/.test(t.amount) || BigInt(t.amount) !== amt) return false;
     if (item.recipientAddress) return t.to.toLowerCase() === item.recipientAddress.toLowerCase();
-    // shielded leg: funds must land in a Hinkal contract
     return HINKAL_BSC_ADDRESSES.has(t.to.toLowerCase());
   });
   if (!match) {
-    return { ok: false, reason: "receipt does not contain a matching token transfer for this leg (token/recipient/amount)" };
+    return { ok: false, verdict: "MISMATCH", reason: "receipt does not contain a matching token transfer for this leg (token/recipient/amount)" };
   }
-  if (ctx.treasuryAddress && receipt.from && receipt.from.toLowerCase() !== ctx.treasuryAddress.toLowerCase()) {
-    return { ok: false, reason: "settlement transaction sender is not the configured treasury wallet" };
-  }
-  return { ok: true };
+  return { ok: true, verdict: "SETTLED", logIndex: match.logIndex };
 }

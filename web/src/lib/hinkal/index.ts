@@ -7,7 +7,10 @@ export type * from "./types";
 let cached: HinkalAdapter | null = null;
 
 export function isProductionMode(): boolean {
-  return process.env.PONGO_MODE === "production";
+  const mode = (process.env.PONGO_MODE ?? "").trim();
+  if (mode === "" || mode === "demo") return false;
+  if (mode === "production") return true;
+  throw new Error(`Invalid PONGO_MODE=${JSON.stringify(process.env.PONGO_MODE)}: must be unset, "demo" or "production"`);
 }
 
 export function getAdapter(): HinkalAdapter {

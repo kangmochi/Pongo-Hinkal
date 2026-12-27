@@ -1,3 +1,11 @@
+ 1596643npm notice run pongo-web@0.1.0 npx
+npm notice run 'prisma' db push --skip-generate
+npm notice run pongo-web@0.1.0 npx
+npm notice run 'tsx' prisma/seed.ts
+npm notice run pongo-web@0.1.0 npx
+npm notice run 'tsx' prisma/demo-data.ts
+npm notice run pongo-web@0.1.0 npx
+npm notice run 'tsx' scripts/e2e-api.ts
 PASS  health: mock adapter
 PASS  mutating route without session → 401
 PASS  forged bearer token rejected
@@ -78,12 +86,9 @@ PASS  report created
 PASS  report embargoed
 PASS  report READY
 PASS  all-failed test payout created
-PASS  relayer failed without on-chain proof → UNKNOWN/RECONCILING (activeKey kept)
-PASS  single staff resolution is only a proposal (status unchanged)
-PASS  same staff role cannot self-confirm resolution → 403 DUAL_CONTROL_REQUIRED
-PASS  second staff role confirms FAILED → payout FAILED
-PASS  confirmed failed payout releases report (READY, payoutId cleared)
-PASS  retry after confirmed failure creates a fresh payout item
+PASS  reverted leg receipt proves non-settlement → FAILED
+PASS  proven-failed payout releases report (READY, payoutId cleared)
+PASS  retry after proven failure creates a fresh payout item
 PASS  retry completes and report becomes PAID
 PASS  program partial created
 PASS  program partial activated
@@ -92,12 +97,11 @@ PASS  report embargoed
 PASS  report READY
 PASS  partial test split saved (reporter + signed triager)
 PASS  partial test payout created with 2 items
-PASS  completed leg settles on receipt, failed leg holds as UNKNOWN/RECONCILING
-PASS  dual-confirmed FAILED leg → payout PARTIAL
+PASS  completed leg settles on receipt, reverted leg is proven FAILED → PARTIAL
 PASS  PARTIAL report stays READY and payable for remaining leg
-PASS  retry plans only the FAILED allocation (277)
+PASS  retry plans only the FAILED allocation (288)
 PASS  split fully paid after retry → report PAID
-PASS  budget committed = 500 + 277 (failed attempts excluded)
+PASS  budget committed = 600 + 288 (reverted attempt excluded)
 PASS  program unknown created
 PASS  program unknown activated
 PASS  report created
@@ -105,11 +109,9 @@ PASS  report embargoed
 PASS  report READY
 PASS  ambiguous Mode B broadcast → item UNKNOWN, payout RECONCILING
 PASS  resolve requires staff session
-PASS  first staff resolution only proposes (item stays UNKNOWN)
-PASS  second staff role confirms UNKNOWN leg FAILED → payout FAILED
-PASS  resolved report released for retry
-PASS  retry after resolve sends again
-PASS  retried Mode B leg confirms after 2 receipt polls with matching transfer
+PASS  hashless UNKNOWN cannot be proposed FAILED without proof tx → 400
+PASS  proposal citing an unknown tx stays a proposal; item remains UNKNOWN
+PASS  hashless UNKNOWN keeps allocation locked; retry → 409 NOTHING_TO_PAY
 PASS  program multibatch created
 PASS  program multibatch activated
 PASS  report created
@@ -128,5 +130,5 @@ PASS  approval hash chain verifies + head hash exposed for anchoring
 PASS  GET /api/audit?viewingKey=... no longer exists (405)
 PASS  all-zero viewing key rejected
 PASS  mock audit returns FORMAT_VALID (never 'accepted/verified')
-E2E OK - 130 assertions passed
+E2E OK - 124 assertions passed
 API E2E passed on port 3100

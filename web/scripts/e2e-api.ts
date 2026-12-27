@@ -153,7 +153,7 @@ async function main() {
   ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (100n * U).toString(), recipientAddress: rHighFull.recipientAddress }, { role: "FINDER", amount: (100n * U).toString(), recipientAddress: rHighFull.recipientAddress }] }, leadS.token)).json.code === "DUPLICATE_ROLE", "duplicate split role → 409");
   ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (160n * U).toString(), recipientAddress: rHighFull.recipientAddress }, { role: "TRIAGER", amount: (40n * U).toString(), recipientAddress: ADDR(9001) }] }, leadS.token)).json.code === "ALLOCATION_PROOF_REQUIRED", "random triager address without signature → 403 ALLOCATION_PROOF_REQUIRED");
   ok((await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (160n * U).toString(), recipientAddress: rHighFull.recipientAddress }, { role: "TRIAGER", amount: (40n * U).toString(), recipientAddress: lead.address }] }, leadS.token)).json.code === "ALLOCATION_PROOF_REQUIRED", "acting lead address without signature → 403 (no self-approved split)");
-  const splitMsg = ["Pongo payout recipient", `Entity: ${programId}`, `Recipient: ${lead.address.toLowerCase()}`, `Label: allocation:${rHigh.id}:TRIAGER`].join("\n");
+  const splitMsg = ["Pongo payout recipient", `Entity: ${programId}`, `Recipient: ${lead.address.toLowerCase()}`, `Label: allocation:${rHigh.id}:TRIAGER:${(40n * U).toString()}`].join("\n");
   const splitSig = await lead.signMessage(splitMsg);
   const split = await api("PUT", `/api/reports/${rHigh.id}/allocations`, { allocations: [{ role: "FINDER", amount: (160n * U).toString(), recipientAddress: rHighFull.recipientAddress }, { role: "TRIAGER", amount: (40n * U).toString(), recipientAddress: lead.address, recipientSignature: splitSig }] }, leadS.token);
   ok(split.status === 200 && split.json.allocations.length === 2, "80/20 Finder + Triager split saved with signed recipient proof", split.json);
@@ -233,53 +233,43 @@ async function main() {
   ok(BigInt(progCDetail.json.program.budget.committed) === 200n * U, "committed budget never exceeds allocation after race", progCDetail.json.program.budget);
 
   // ---------- F-05/F-07: all-failed batch frees the report and retry succeeds ----------
-  const progF = await mkProgram("allfail", { LOW: "777" }, "777");
+  const progF = await mkProgram("allfail", { LOW: "888" }, "888");
   const f1 = await mkReady(progF, otherS.token, { severity: "LOW", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
   const payF = await api("POST", "/api/payouts", { programId: progF, reportIds: [f1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
   ok(payF.status === 201, "all-failed test payout created", payF.json);
   let fPoll: any;
   for (let i = 0; i < 4; i++) fPoll = await api("POST", `/api/payouts/${payF.json.payout.id}/poll`, undefined, finS.token);
-  ok(fPoll.json.payout.status === "RECONCILING" && fPoll.json.payout.items[0].status === "UNKNOWN", "relayer failed without on-chain proof → UNKNOWN/RECONCILING (activeKey kept)", fPoll.json);
-  const fItem = fPoll.json.payout.items[0].id;
-  const fPropose = await api("POST", `/api/payouts/${payF.json.payout.id}/resolve`, { itemId: fItem, outcome: "FAILED", reason: "relayer confirmed no broadcast" }, finS.token);
-  ok(fPropose.status === 200 && fPropose.json.payout.status === "RECONCILING", "single staff resolution is only a proposal (status unchanged)", fPropose.json);
-  ok((await api("POST", `/api/payouts/${payF.json.payout.id}/resolve`, { itemId: fItem, outcome: "FAILED", reason: "confirming" }, finS.token)).json.code === "DUAL_CONTROL_REQUIRED", "same staff role cannot self-confirm resolution → 403 DUAL_CONTROL_REQUIRED");
-  const fConfirm = await api("POST", `/api/payouts/${payF.json.payout.id}/resolve`, { itemId: fItem, outcome: "FAILED", reason: "second staff confirms no broadcast" }, leadS.token);
-  ok(fConfirm.status === 200 && fConfirm.json.payout.status === "FAILED", "second staff role confirms FAILED → payout FAILED", fConfirm.json);
+  ok(fPoll.json.payout.status === "FAILED" && fPoll.json.payout.items[0].status === "FAILED", "reverted leg receipt proves non-settlement → FAILED", fPoll.json);
   const fReport = await api("GET", `/api/reports/${f1}`, undefined, leadS.token);
-  ok(fReport.json.report.status === "READY" && fReport.json.report.payoutId === null, "confirmed failed payout releases report (READY, payoutId cleared)", fReport.json.report);
+  ok(fReport.json.report.status === "READY" && fReport.json.report.payoutId === null, "proven-failed payout releases report (READY, payoutId cleared)", fReport.json.report);
   const payF2 = await api("POST", "/api/payouts", { programId: progF, reportIds: [f1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
-  ok(payF2.status === 201 && payF2.json.payout.items.length === 1, "retry after confirmed failure creates a fresh payout item", payF2.json);
+  ok(payF2.status === 201 && payF2.json.payout.items.length === 1, "retry after proven failure creates a fresh payout item", payF2.json);
   let fPoll2: any;
-  for (let i = 0; i < 5; i++) fPoll2 = await api("POST", `/api/payouts/${payF2.json.payout.id}/poll`, undefined, finS.token);
+  for (let i = 0; i < 4; i++) fPoll2 = await api("POST", `/api/payouts/${payF2.json.payout.id}/poll`, undefined, finS.token);
   ok(fPoll2.json.payout.status === "COMPLETED" && (await api("GET", `/api/reports/${f1}`, undefined, leadS.token)).json.report.status === "PAID", "retry completes and report becomes PAID", fPoll2.json);
 
   // ---------- F-05/F-14: partial batch keeps completed leg counted, retry pays only the failed leg ----------
-  const progP = await mkProgram("partial", { HIGH: "777" }, "1000");
+  const progP = await mkProgram("partial", { HIGH: "888" }, "1000");
   const p1 = await mkReady(progP, otherS.token, { severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
-  const pMsg = ["Pongo payout recipient", `Entity: ${progP}`, `Recipient: ${lead.address.toLowerCase()}`, `Label: allocation:${p1}:TRIAGER`].join("\n");
+  const pMsg = ["Pongo payout recipient", `Entity: ${progP}`, `Recipient: ${lead.address.toLowerCase()}`, `Label: allocation:${p1}:TRIAGER:288`].join("\n");
   const pSig = await lead.signMessage(pMsg);
-  const pSplit = await api("PUT", `/api/reports/${p1}/allocations`, { allocations: [{ role: "FINDER", amount: "500", recipientAddress: other.address }, { role: "TRIAGER", amount: "277", recipientAddress: lead.address, recipientSignature: pSig }] }, leadS.token);
+  const pSplit = await api("PUT", `/api/reports/${p1}/allocations`, { allocations: [{ role: "FINDER", amount: "600", recipientAddress: other.address }, { role: "TRIAGER", amount: "288", recipientAddress: lead.address, recipientSignature: pSig }] }, leadS.token);
   ok(pSplit.status === 200, "partial test split saved (reporter + signed triager)", pSplit.json);
   const payP = await api("POST", "/api/payouts", { programId: progP, reportIds: [p1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
   ok(payP.status === 201 && payP.json.payout.items.length === 2, "partial test payout created with 2 items", payP.json);
   let pPoll: any;
-  for (let i = 0; i < 5; i++) pPoll = await api("POST", `/api/payouts/${pPayId(payP)}/poll`, undefined, finS.token);
+  for (let i = 0; i < 4; i++) pPoll = await api("POST", `/api/payouts/${pPayId(payP)}/poll`, undefined, finS.token);
   const pItems = pPoll.json.payout.items as any[];
-  ok(pPoll.json.payout.status === "RECONCILING" && pItems.find((x) => x.amount === "500").status === "COMPLETED" && pItems.find((x) => x.amount === "277").status === "UNKNOWN", "completed leg settles on receipt, failed leg holds as UNKNOWN/RECONCILING", pPoll.json);
-  const pFailItem = pItems.find((x) => x.amount === "277").id;
-  await api("POST", `/api/payouts/${pPayId(payP)}/resolve`, { itemId: pFailItem, outcome: "FAILED", reason: "relayer confirmed leg not sent" }, finS.token);
-  const pConfirm = await api("POST", `/api/payouts/${pPayId(payP)}/resolve`, { itemId: pFailItem, outcome: "FAILED", reason: "lead confirms leg not sent" }, leadS.token);
-  ok(pConfirm.status === 200 && pConfirm.json.payout.status === "PARTIAL", "dual-confirmed FAILED leg → payout PARTIAL", pConfirm.json);
+  ok(pPoll.json.payout.status === "PARTIAL" && pItems.find((x) => x.amount === "600").status === "COMPLETED" && pItems.find((x) => x.amount === "288").status === "FAILED", "completed leg settles on receipt, reverted leg is proven FAILED → PARTIAL", pPoll.json);
   const pReport = await api("GET", `/api/reports/${p1}`, undefined, leadS.token);
   ok(pReport.json.report.status === "READY" && pReport.json.report.payoutId === null, "PARTIAL report stays READY and payable for remaining leg", pReport.json.report);
   const payP2 = await api("POST", "/api/payouts", { programId: progP, reportIds: [p1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
-  ok(payP2.status === 201 && payP2.json.payout.items.length === 1 && payP2.json.payout.items[0].amount === "277", "retry plans only the FAILED allocation (277)", payP2.json);
+  ok(payP2.status === 201 && payP2.json.payout.items.length === 1 && payP2.json.payout.items[0].amount === "288", "retry plans only the FAILED allocation (288)", payP2.json);
   let pPoll2: any;
-  for (let i = 0; i < 5; i++) pPoll2 = await api("POST", `/api/payouts/${pPayId(payP2)}/poll`, undefined, finS.token);
+  for (let i = 0; i < 4; i++) pPoll2 = await api("POST", `/api/payouts/${pPayId(payP2)}/poll`, undefined, finS.token);
   ok(pPoll2.json.payout.status === "COMPLETED" && (await api("GET", `/api/reports/${p1}`, undefined, leadS.token)).json.report.status === "PAID", "split fully paid after retry → report PAID", pPoll2.json);
   const progPDetail = await api("GET", `/api/programs/${progP}`);
-  ok(BigInt(progPDetail.json.program.budget.committed) === 777n, "budget committed = 500 + 277 (failed attempts excluded)", progPDetail.json.program.budget);
+  ok(BigInt(progPDetail.json.program.budget.committed) === 888n, "budget committed = 600 + 288 (reverted attempt excluded)", progPDetail.json.program.budget);
 
   // ---------- F-04/F-05: ambiguous Mode B broadcast → UNKNOWN/RECONCILING → staff resolve → retry ----------
   const progU = await mkProgram("unknown", { LOW: "777" }, "777");
@@ -288,16 +278,12 @@ async function main() {
   ok(payU.status === 201 && payU.json.payout.status === "RECONCILING" && payU.json.payout.items[0].status === "UNKNOWN", "ambiguous Mode B broadcast → item UNKNOWN, payout RECONCILING", payU.json);
   const uItem = payU.json.payout.items[0].id;
   ok((await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", reason: "user confirmed no broadcast" })).status === 401, "resolve requires staff session");
-  const resU1 = await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", reason: "finance confirms no broadcast" }, finS.token);
-  ok(resU1.status === 200 && resU1.json.payout.status === "RECONCILING", "first staff resolution only proposes (item stays UNKNOWN)", resU1.json);
-  const resU = await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", reason: "lead confirms no broadcast" }, leadS.token);
-  ok(resU.status === 200 && resU.json.payout.status === "FAILED", "second staff role confirms UNKNOWN leg FAILED → payout FAILED", resU.json);
-  ok((await api("GET", `/api/reports/${u1}`, undefined, leadS.token)).json.report.payoutId === null, "resolved report released for retry");
-  const payU2 = await api("POST", "/api/payouts", { programId: progU, reportIds: [u1], mode: "DEPOSIT_FOR_OTHER" }, finS.token);
-  ok(payU2.status === 201 && payU2.json.payout.items[0].status === "SENT", "retry after resolve sends again", payU2.json);
-  let uPoll: any;
-  for (let i = 0; i < 2; i++) uPoll = await api("POST", `/api/payouts/${payU2.json.payout.id}/poll`, undefined, finS.token);
-  ok(uPoll.json.payout.status === "COMPLETED", "retried Mode B leg confirms after 2 receipt polls with matching transfer", uPoll.json);
+  const resNoProof = await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", reason: "no broadcast happened" }, finS.token);
+  ok(resNoProof.status === 400 && resNoProof.json.code === "PROOF_TX_REQUIRED", "hashless UNKNOWN cannot be proposed FAILED without proof tx → 400", resNoProof.json);
+  const resBadProof = await api("POST", `/api/payouts/${payU.json.payout.id}/resolve`, { itemId: uItem, outcome: "FAILED", txHash: "0x" + "ee".repeat(32), reason: "not found tx" }, finS.token);
+  ok(resBadProof.status === 200 && resBadProof.json.payout.status === "RECONCILING" && resBadProof.json.payout.items[0].status === "UNKNOWN", "proposal citing an unknown tx stays a proposal; item remains UNKNOWN", resBadProof.json);
+  const uRetry = await api("POST", "/api/payouts", { programId: progU, reportIds: [u1], mode: "DEPOSIT_FOR_OTHER" }, finS.token);
+  ok(uRetry.status === 409 && uRetry.json.code === "NOTHING_TO_PAY", "hashless UNKNOWN keeps allocation locked; retry → 409 NOTHING_TO_PAY", uRetry.json);
 
   // ---------- round 3: one batch payout links many reports (Report.payoutId not unique) + duplicate funding hash ----------
   const progM = await mkProgram("multibatch", { HIGH: (200n * U).toString() }, (400n * U).toString());

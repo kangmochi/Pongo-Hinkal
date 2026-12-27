@@ -69,3 +69,25 @@ Source: Mistral retest of commit `2040998` dated 27 December 2026. Verdict was "
 | 7f. Demo guards | See blocker 2: production mode refuses mock adapter and demo login; demo-data refuses production/Vercel unless explicitly allowed. | Documented in `.env.example`. |
 
 Verification round 3 (local, mock, SQLite): tsc web+poc clean, vitest 32/32, next build clean, E2E 130/130, UI smoke 17/17.
+
+## Round 4 (audit of PR #2 head 83d40ba)
+
+| Audit item | Fix | Guard |
+| --- | --- | --- |
+| 3/6. Double payout via FAILED + retry; manual FAILED without proof | FAILED now requires a REVERTED receipt for the leg tx (proven non-settlement) with treasury sender. Hashless / pending / mismatched receipts can never be marked FAILED, so activeKey never clears and retry stays locked (409 NOTHING_TO_PAY). Relayer failed without hash stays UNKNOWN. E2E 888 amount = reverted tx (provable FAILED -> retry), 777 = hashless (locked, resolve without proof -> 400 PROOF_TX_REQUIRED). | E2E all-failed revert retry, partial 600/288 revert, hashless lock tests; unit verdict tests (REVERTED/NOT_FOUND/MISMATCH). |
+| 4. SECURITY_LEAD could trigger dispatch via poll | dispatchPayout requires FINANCE; pollPayout throws 403 for non-FINANCE when dispatchState is PENDING (crash recovery path). | Code guard on both entry points. |
+| 5. Crash auto-dispatch / Mode A re-broadcast of non-CREATED items | Mode A dispatch refuses unless every item is CREATED; legacy ambiguous payouts are quarantined by migration (dispatchState QUARANTINED, status RECONCILING) and poll never auto-dispatches them. | SQL quarantine + dispatch guard. |
+| 7. Reorg / late success not reconciled | Poll on terminal payouts runs recheck: COMPLETED receipt gone/reverted -> UNKNOWN (RECONCILING, PAID report back to READY); FAILED tx later succeeds -> reopened UNKNOWN and retry blocked (double-payment-risk stays RECONCILING if key cannot be restored). | Mock hooks 99 (reorg) / 66 (late success) implemented; E2E covers terminal recheck on COMPLETED/FAILED payout paths. |
+| 8/11. Leg identity by array index, receipt reuse, null sender bypass | Leg lookup uses stored legIndex only (no array fallback; null legIndex -> UNKNOWN). Receipts carry logIndex; a settlement (txHash + logIndex) can complete at most one item (unique claim check). Treasury sender is mandatory when configured (null sender is MISMATCH). | Unit tests for log verdicts; code claim check. |
+| 9. Plain transfer accepted as shield | FundingEvidence includes logEmitters; evaluation requires the tx to call or emit logs from a Hinkal contract in addition to a matching token transfer into Hinkal. | Unit tests reject plain transfer (no Hinkal emitter/target). |
+| 13. Fail-open config | parseConfirmationsRequired rejects NaN/0/negative/non-integer/>64; PONGO_MODE only accepts unset/demo/production (typo throws); db.ts refuses file: SQLite when PONGO_MODE=production. | Unit tests for confirmations parser. |
+| 14/15. Legacy migration quarantine, FK | SQL sets hashless legacy payouts to QUARANTINED/RECONCILING + items UNKNOWN; PayoutResolution gets FK ON DELETE CASCADE; settlementLogIndex column added. | Migration SQL + docs; execution on Neon remains owner step. |
+| 16. Non-treasury creation in sdk mode | createProgram forbids non-treasury owners when the adapter exposes a treasury address. | Code guard. |
+| 17. Allocation signature did not bind amount; race | Signature message now includes role AND amount (`allocation:<reportId>:<role>:<amount>`); setAllocations runs inside the program lock transaction and rejects reports already linked to a payout. Dashboard signs with amount. | E2E split signed with amount; tampered amount fails verification. |
+| 18. Session role not revoked promptly | sessionFromRequest re-evaluates roleForAddress on every request; a removed staff wallet loses the session immediately (demo sessions exempt). | Auth E2E still passes; code path. |
+| 19. Approval trail hidden 100k cap | Chain verified by cursor batches with no cap; head/count from the complete set. | E2E approval trail check. |
+| 20. Rate-limit config/cleanup | RATE_LIMIT_PER_MIN validated (invalid -> safe default), expired buckets purged when map grows. Per-instance limitation documented. | Code guard. |
+| 21. Audit gate allowlist by package only | Gate allowlists exact advisory URLs per package; a new high advisory on the same package fails the job. | CI Web job runs the gate. |
+| 22. POC live evidence gaps | Requires POC_RESEARCHER_PRIVATE_KEY (controlled wallet), shield balance must appear (else exit 1), researcher viewing-key read must return a private balance, Mode A all legs completed required. Live SDK receipt compatibility stays UNVERIFIED until Stage 5. | poc typecheck in CI; mainnet run remains NO-GO. |
+
+Residual (explicit): SDK live receipt/log compatibility for Mode A/B1/B2 is UNVERIFIED without mainnet; Neon migration + PostgreSQL snapshot retest are owner steps; rate limiting stays per-instance; Stage 5 requires separate explicit approval.
