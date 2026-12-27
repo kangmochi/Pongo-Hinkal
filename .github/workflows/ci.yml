@@ -91,9 +91,7 @@ jobs:
           export PONGO_DEMO_MODE=1 RATE_LIMIT_PER_MIN=600
           LEAD_ADDR=$(node -e "const {Wallet}=require('ethers'); console.log(new Wallet('0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d').address.toLowerCase())")
           FIN_ADDR=$(node -e "const {Wallet}=require('ethers'); console.log(new Wallet('0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a').address.toLowerCase())")
-          echo "SECURITY_LEAD_ADDRESSES=$LEAD_ADDR" >> "$GITHUB_ENV"
-          echo "FINANCE_ADDRESSES=$FIN_ADDR" >> "$GITHUB_ENV"
-          echo "SESSION_SECRET=local-ci-session-secret-0123456789" >> "$GITHUB_ENV"
+          export SECURITY_LEAD_ADDRESSES="$LEAD_ADDR" FINANCE_ADDRESSES="$FIN_ADDR" SESSION_SECRET="local-ci-session-secret-0123456789"
           npx prisma db push --skip-generate
           npx tsx prisma/seed.ts
           npx tsx prisma/demo-data.ts
