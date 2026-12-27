@@ -36,7 +36,7 @@ const program = {
   id: "p1",
   allocatedBudget: (1000n * U).toString(),
   rewardTiersJson: JSON.stringify({ CRITICAL: (500n * U).toString(), HIGH: (200n * U).toString(), MEDIUM: (50n * U).toString(), LOW: (10n * U).toString() }),
-  assetAddress: "0x55d398326f99059fF775485246999027B3197955",
+  tokenAddress: "0x55d398326f99059fF775485246999027B3197955",
   chainId: 56,
 };
 function expectCode(fn: () => unknown, code: string) {
@@ -279,7 +279,7 @@ describe("funding evidence (round 3)", () => {
   const owner = "0x1111111111111111111111111111111111111111";
   const assetAddr = "0x55d398326f99059fF775485246999027B3197955";
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
-  const req = { ownerWallet: owner, treasuryAddress: owner, assetAddress: assetAddr, minAmount: (100n * U).toString(), chainId: 56, requiredConfirmations: 2 };
+  const req = { ownerWallet: owner, treasuryAddress: owner, tokenAddress: assetAddr, minAmount: (100n * U).toString(), chainId: 56, requiredConfirmations: 2 };
   const ev = {
     found: true,
     success: true,
@@ -314,7 +314,7 @@ describe("settlement receipt verification (round 3)", () => {
   const treasury = "0x1111111111111111111111111111111111111111";
   const recipient = "0x2222222222222222222222222222222222222222";
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
-  const ctx = { assetAddress: assetAddr, treasuryAddress: treasury, requiredConfirmations: 2 };
+  const ctx = { tokenAddress: assetAddr, treasuryAddress: treasury, requiredConfirmations: 2 };
   const item = { recipientAddress: recipient, amount: "500", recipientInfoRaw: null };
   const receipt = { found: true, success: true, confirmations: 3, from: treasury, to: hinkal, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "500" }] };
   it("accepts a matching transfer to the intended recipient with enough confirmations", () => {
@@ -350,7 +350,7 @@ describe("MockHinkalAdapter", () => {
     const a = new MockHinkalAdapter();
     const { scheduleId, depositTxHash } = await a.privateSendBatch({
       chainId: 56,
-      token: program.assetAddress,
+      token: program.tokenAddress,
       recipients: ["0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222"],
       amounts: ["1", "2"],
     });
@@ -358,7 +358,7 @@ describe("MockHinkalAdapter", () => {
     const statuses = [];
     for (let i = 0; i < 4; i++) statuses.push((await a.getSendStatus(scheduleId)).transactions[0].status);
     expect(statuses).toEqual(["pending", "processing", "sent_on_chain", "completed"]);
-    const t = await a.privateTransfer({ chainId: 56, token: program.assetAddress, amount: "1", recipientInfoRaw: INFO });
+    const t = await a.privateTransfer({ chainId: 56, token: program.tokenAddress, amount: "1", recipientInfoRaw: INFO });
     expect((await a.getTransactionReceipt(t.txHash)).confirmations).toBe(1);
     expect((await a.getTransactionReceipt(t.txHash)).confirmations).toBe(2);
     expect((await a.getTransactionReceipt("0x" + "00".repeat(32))).found).toBe(false);
@@ -367,7 +367,7 @@ describe("MockHinkalAdapter", () => {
     const a = new MockHinkalAdapter();
     const { scheduleId } = await a.privateSendBatch({
       chainId: 56,
-      token: program.assetAddress,
+      token: program.tokenAddress,
       recipients: ["0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222"],
       amounts: ["1", "2"],
     });
@@ -376,8 +376,8 @@ describe("MockHinkalAdapter", () => {
     const hashes = st!.transactions.map((t) => t.txHash);
     expect(hashes[0]).toBeTruthy();
     expect(hashes[0]).not.toBe(hashes[1]);
-    const ev = await a.getFundingEvidence("0x" + "ab".repeat(32), { from: "0x1111111111111111111111111111111111111111", token: program.assetAddress, minAmount: "100" });
-    expect(evaluateFundingEvidence(ev, { ownerWallet: "0x1111111111111111111111111111111111111111", treasuryAddress: null, assetAddress: program.assetAddress, minAmount: "100", chainId: 56, requiredConfirmations: 2 }).ok).toBe(true);
-    expect((await a.getFundingEvidence("0x1234", { from: "0x1111111111111111111111111111111111111111", token: program.assetAddress, minAmount: "100" })).found).toBe(false);
+    const ev = await a.getFundingEvidence("0x" + "ab".repeat(32), { from: "0x1111111111111111111111111111111111111111", token: program.tokenAddress, minAmount: "100" });
+    expect(evaluateFundingEvidence(ev, { ownerWallet: "0x1111111111111111111111111111111111111111", treasuryAddress: null, tokenAddress: program.tokenAddress, minAmount: "100", chainId: 56, requiredConfirmations: 2 }).ok).toBe(true);
+    expect((await a.getFundingEvidence("0x1234", { from: "0x1111111111111111111111111111111111111111", token: program.tokenAddress, minAmount: "100" })).found).toBe(false);
   });
 });
