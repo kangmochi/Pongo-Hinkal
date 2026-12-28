@@ -12,7 +12,7 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { ethers } from "ethers";
-import { assertDurableDatabaseUrl, assertProductionChainId, isProductionMode } from "../env";
+import { assertDurableDatabaseUrl, assertProductionChainId, isProductionMode, parseStrictBscChainIdHex } from "../env";
 import type { FundingEvidence, TransferLog } from "../funding";
 import { HINKAL_BSC_ADDRESSES } from "../funding";
 import type { AdapterHealth, FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, TokenBalance } from "./types";
@@ -80,12 +80,12 @@ export class SdkHinkalAdapter implements HinkalAdapter {
     this.wallet = new ethers.Wallet(key, this.provider);
   }
 
-  /** Independently query live RPC eth_chainId and require exact match with chain 56 (P-03). */
+  /** Independently query live RPC eth_chainId with strict hex quantity parsing (P-03). */
   async assertRpcChain(): Promise<number> {
-    const rawHex = (await this.provider.send("eth_chainId", [])) as string;
-    const reported = Number.parseInt(rawHex, 16);
-    if (!Number.isSafeInteger(reported) || reported !== this.chainIdNum) {
-      throw new Error(`RPC eth_chainId mismatch: expected ${this.chainIdNum}, got ${reported} (${rawHex})`);
+    const rawHex: unknown = await this.provider.send("eth_chainId", []);
+    const reported = parseStrictBscChainIdHex(rawHex);
+    if (reported !== this.chainIdNum) {
+      throw new Error(`RPC eth_chainId mismatch: expected ${this.chainIdNum}, got ${reported}`);
     }
     return reported;
   }

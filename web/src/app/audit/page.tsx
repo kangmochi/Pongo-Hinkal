@@ -8,6 +8,8 @@ type AuditResult = {
   formatValid: boolean;
   initialized: boolean;
   balancesVerified: boolean;
+  readOk?: boolean;
+  chainVerified?: boolean;
   adapter: string;
   chainId: number;
   note: string | null;
@@ -115,8 +117,16 @@ export default function AuditPage() {
             ) : (
               <span className="pill pill-triaging">FORMAT VALID - NOT CRYPTOGRAPHICALLY VERIFIED</span>
             )}
-            <span className={`pill ${result.adapter === "sdk" ? "pill-ready" : "pill-triaging"}`}>
-              {result.adapter === "sdk" ? "HINKAL SDK · MAINNET" : "SIGNER STANDBY · FORMAT ONLY"}
+            <span
+              className={`pill ${
+                result.adapter === "sdk" && result.chainVerified === true && result.chainId === 56 ? "pill-ready" : "pill-triaging"
+              }`}
+            >
+              {result.adapter === "sdk" && result.chainVerified === true && result.chainId === 56
+                ? "HINKAL SDK · MAINNET"
+                : result.adapter === "sdk"
+                  ? "RPC UNVERIFIED · READ FAILED"
+                  : "SIGNER STANDBY · FORMAT ONLY"}
             </span>
             <span className="pill pill-low">CHAIN {result.chainId}</span>
             {result.note && <span className="text-[12.5px] font-light text-[#8294a8]">{result.note}</span>}

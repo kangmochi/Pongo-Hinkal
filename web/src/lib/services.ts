@@ -8,7 +8,7 @@ import { applyTriageAction, type TriageAction } from "./triage";
 import { planPayout, parseRewardTiers, payoutStatusFromItems, type ReportForPayout } from "./payout";
 import { getAdapter } from "./hinkal";
 import { appendApproval } from "./approval";
-import { evaluateFundingEvidence, evaluateSettlementReceipt, type SettlementMode } from "./funding";
+import { evaluateFundingEvidence, evaluateSettlementReceipt, receiptMatchesModeAItem, type SettlementMode } from "./funding";
 import { isStaff, type SessionInfo } from "./auth";
 import { publicProgram, publicReport, privateReport, publicPayout, privatePayout, isPublicReportPublished } from "./dto";
 import { BNB_CHAIN_ID, DEFAULT_TOKEN, type Role } from "./constants";
@@ -514,20 +514,53 @@ export async function createPayout(
           const adapterForRecheck = getAdapter();
           const failedItems = await tx.payoutItem.findMany({
             where: { payout: { programId: program.id }, status: "FAILED" },
-            select: { id: true, txHash: true, recipientAddress: true, recipientInfoRaw: true, amount: true, allocationId: true, payoutId: true, payout: { select: { mode: true } } },
+            select: {
+              id: true,
+              txHash: true,
+              legIndex: true,
+              recipientAddress: true,
+              recipientInfoRaw: true,
+              amount: true,
+              allocationId: true,
+              payoutId: true,
+              payout: { select: { mode: true, scheduleId: true } },
+            },
           });
           let anyReopened = false;
           for (const fi of failedItems) {
-            if (!fi.txHash) throw conflict("RETRY_UNVERIFIED", "a FAILED item in this program has no bound tx hash; retry is blocked");
-            const rcpt = await adapterForRecheck.getTransactionReceipt(fi.txHash);
-            const ev = evaluateSettlementReceipt(fi, rcpt, {
+            const recheckCtx = {
               tokenAddress: program.tokenAddress,
               treasuryAddress: adapterForRecheck.getTreasuryAddress(),
               requiredConfirmations: confirmationsRequired(),
               chainId: program.chainId,
               mode: fi.payout.mode as SettlementMode,
               allowedRelayers: adapterForRecheck.getAllowedRelayers?.() ?? null,
-            });
+            };
+            if (!fi.txHash) {
+              // Hashless FAILED item is ONLY valid for an authenticated Mode A terminal `deposit_failed` leg (P-02).
+              if (fi.payout.mode !== "PRIVATE_SEND_BATCH" || !fi.payout.scheduleId || fi.legIndex === null) {
+                throw conflict("RETRY_UNVERIFIED", "a FAILED item in this program has no bound tx hash; retry is blocked");
+              }
+              const st = await adapterForRecheck.getSendStatus(fi.payout.scheduleId);
+              const leg = st.transactions[fi.legIndex];
+              let settledElsewhere = false;
+              for (const other of st.transactions) {
+                if (!other.txHash) continue;
+                const r = await adapterForRecheck.getTransactionReceipt(other.txHash);
+                if (receiptMatchesModeAItem(fi, r, recheckCtx)) {
+                  settledElsewhere = true;
+                  break;
+                }
+              }
+              if (settledElsewhere || !leg || leg.status !== "deposit_failed" || leg.txHash) {
+                anyReopened = true;
+                await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
+                await tx.payout.updateMany({ where: { id: fi.payoutId }, data: { status: "RECONCILING" } });
+              }
+              continue;
+            }
+            const rcpt = await adapterForRecheck.getTransactionReceipt(fi.txHash);
+            const ev = evaluateSettlementReceipt(fi, rcpt, recheckCtx);
             if (rcpt.found && rcpt.success && ev.ok) {
               anyReopened = true;
               await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
@@ -910,42 +943,109 @@ export async function pollPayout(id: string, session: SessionInfo) {
       throw new AppError("STATUS_UNAVAILABLE", `schedule status unavailable: ${(e as Error).message}`, 502);
     }
     tracker = { status: st.transactions.at(-1)?.status ?? "pending", items: st.transactions };
+    const claimedHashes = new Set(payout.items.filter((i) => i.txHash).map((i) => i.txHash!.toLowerCase()));
+    const receiptCache = new Map<string, Awaited<ReturnType<typeof adapter.getTransactionReceipt>>>();
+    const getReceiptCached = async (h: string) => {
+      const k = h.toLowerCase();
+      if (!receiptCache.has(k)) receiptCache.set(k, await adapter.getTransactionReceipt(h));
+      return receiptCache.get(k)!;
+    };
+
     for (const item of payout.items) {
       if (item.status === "COMPLETED" || item.status === "FAILED") continue;
-      // Leg identity is the stored legIndex only; never fall back to array position.
-      const leg = item.legIndex === null ? undefined : st.transactions[item.legIndex];
-      if (!leg) {
+      // Primary leg lookup uses stored legIndex; never blindly bind an unvalidated candidate hash (P-02).
+      const indexedLeg = item.legIndex === null ? undefined : st.transactions[item.legIndex];
+
+      if (item.txHash) {
+        // Bound hash is immutable. Check if indexed leg reports a conflicting hash for this item.
+        if (indexedLeg?.txHash && indexedLeg.txHash.toLowerCase() !== item.txHash.toLowerCase()) {
+          const indexedRcpt = await getReceiptCached(indexedLeg.txHash);
+          // Only treat as conflict if the differing hash actually targets this item (not a reordered sibling leg).
+          if (receiptMatchesModeAItem(item, indexedRcpt, settlementCtx)) {
+            await transitionItem(item.id, item.status, { status: "UNKNOWN" });
+            continue;
+          }
+        }
+        const rc = await classifyReceipt(adapter, item, item.txHash, settlementCtx);
+        const next: LegVerdict =
+          rc.status === "FAILED"
+            ? { status: "UNKNOWN" }
+            : isQuarantined && rc.status !== "COMPLETED"
+              ? { status: "UNKNOWN" }
+              : rc;
+        const moved = await transitionItem(item.id, item.status, {
+          status: next.status,
+          ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
+        });
+        if (!moved && next.status === "COMPLETED") {
+          settlementConflict = true;
+          await prisma.payout.updateMany({ where: { id }, data: { status: "RECONCILING" } });
+          await appendApproval(prisma, { entityId: id, actorRole: session.role, actorAddress: session.address, action: `SETTLEMENT_CONFLICT item=${item.id}` });
+        }
+        continue;
+      }
+
+      // Unbound Mode A item (txHash === null): validate candidate receipt BEFORE persisting txHash (P-02).
+      // 1) Try indexed leg first; if its successful receipt belongs to another recipient (reordered schedule),
+      //    do NOT bind it — scan unclaimed schedule entries for a receipt matching this item.
+      let matchedLeg = indexedLeg;
+      let validatedHash: string | null = null;
+      let next: LegVerdict = { status: isQuarantined ? "UNKNOWN" : item.status === "SENT" ? "SENT" : "PENDING" };
+
+      if (!indexedLeg) {
         await transitionItem(item.id, item.status, { status: "UNKNOWN" });
         continue;
       }
-      const txHash = leg.txHash ?? item.txHash;
-      // Hash immutability: a bound hash is NEVER overwritten. A conflicting relayer hash quarantines the item.
-      if (item.txHash && leg.txHash && leg.txHash.toLowerCase() !== item.txHash.toLowerCase()) {
-        await transitionItem(item.id, item.status, { status: "UNKNOWN" });
-        continue;
+
+      const candidatePool = [indexedLeg, ...st.transactions.filter((t) => t !== indexedLeg)];
+      for (const cand of candidatePool) {
+        if (!cand.txHash) continue;
+        if (claimedHashes.has(cand.txHash.toLowerCase())) continue;
+        const rcpt = await getReceiptCached(cand.txHash);
+        if (rcpt.found && rcpt.success) {
+          if (receiptMatchesModeAItem(item, rcpt, settlementCtx)) {
+            matchedLeg = cand;
+            validatedHash = cand.txHash;
+            break;
+          }
+          // Successful receipt belongs to a different recipient/leg: never bind it to this item!
+          continue;
+        }
+        if (cand === indexedLeg && rcpt.found && !rcpt.success && (cand.status === "failed" || cand.status === "completed" || cand.status === "sent_on_chain")) {
+          // Reverted tx explicitly reported for this legIndex: safe to bind as UNKNOWN so dual-control can confirm REVERTED -> FAILED.
+          matchedLeg = cand;
+          validatedHash = cand.txHash;
+          break;
+        }
       }
-      let next: LegVerdict;
-      if (leg.status === "failed" || leg.status === "deposit_failed") {
-        // Relayer failure NEVER auto-releases activeKey. It may only ever move forward to COMPLETED when a
-        // verified matching receipt for the bound hash already proves settlement (late success); otherwise UNKNOWN.
-        if (txHash && !item.txHash) await transitionItem(item.id, item.status, { txHash });
-        const bound = item.txHash ?? txHash;
-        if (bound) {
-          const rc = await classifyReceipt(adapter, item, bound, settlementCtx);
+
+      if (validatedHash) {
+        claimedHashes.add(validatedHash.toLowerCase());
+        const rc = await classifyReceipt(adapter, item, validatedHash, settlementCtx);
+        if (matchedLeg?.status === "failed" || matchedLeg?.status === "deposit_failed") {
           next = rc.status === "COMPLETED" ? rc : { status: "UNKNOWN" };
         } else {
-          next = { status: "UNKNOWN" };
+          next =
+            rc.status === "FAILED"
+              ? { status: "UNKNOWN" }
+              : isQuarantined && rc.status !== "COMPLETED"
+                ? { status: "UNKNOWN" }
+                : rc;
         }
-      } else if (leg.status === "completed" || leg.status === "sent_on_chain") {
-        const rc = txHash ? await classifyReceipt(adapter, item, txHash, settlementCtx) : { status: isQuarantined ? ("UNKNOWN" as const) : ("SENT" as const) };
-        // Under quarantine, keep items UNKNOWN (with bound txHash) until receipt proves COMPLETED.
-        next = rc.status === "FAILED" ? { status: "UNKNOWN" } : isQuarantined && rc.status !== "COMPLETED" ? { status: "UNKNOWN" } : rc;
+      } else if (indexedLeg.status === "failed" || indexedLeg.status === "deposit_failed") {
+        // Hashless terminal failure (e.g., deposit_failed with txHash:null) stays UNKNOWN for dual-control resolution.
+        next = { status: "UNKNOWN" };
+      } else if (indexedLeg.txHash) {
+        // Candidate hash exists on indexedLeg but did NOT match this item (reordered/mismatched or not yet indexed):
+        // stay UNKNOWN without polluting txHash so a subsequent valid response can bind cleanly.
+        next = { status: "UNKNOWN" };
       } else {
         next = { status: isQuarantined ? "UNKNOWN" : item.status === "SENT" ? "SENT" : "PENDING" };
       }
+
       const moved = await transitionItem(item.id, item.status, {
         status: next.status,
-        ...(txHash && !item.txHash ? { txHash } : {}),
+        ...(validatedHash ? { txHash: validatedHash } : {}),
         ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
       });
       if (!moved && next.status === "COMPLETED") {
@@ -974,13 +1074,15 @@ export async function pollPayout(id: string, session: SessionInfo) {
       }
       if (!item.txHash) continue; // hashless UNKNOWN stays locked for evidence-based reconciliation
       const next = await classifyReceipt(adapter, item, item.txHash, settlementCtx);
-      if (next.status === item.status) continue;
+      // Under quarantine, never auto-release activeKey on FAILED — require explicit dual-control resolvePayoutItem (P-02).
+      const effectiveStatus = isQuarantined && next.status === "FAILED" ? "UNKNOWN" : next.status;
+      if (effectiveStatus === item.status) continue;
       await transitionItem(item.id, item.status, {
-        status: next.status,
+        status: effectiveStatus,
         ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
-        ...(next.status === "FAILED" ? { activeKey: null } : {}),
+        ...(effectiveStatus === "FAILED" ? { activeKey: null } : {}),
       });
-      tracker = { status: next.status === "COMPLETED" ? "completed" : next.status === "FAILED" ? "failed" : "pending", items: [item.txHash] };
+      tracker = { status: effectiveStatus === "COMPLETED" ? "completed" : effectiveStatus === "FAILED" ? "failed" : "pending", items: [item.txHash] };
     }
   }
 
@@ -1021,13 +1123,60 @@ export async function resolvePayoutItem(
     const item = payout.items.find((i) => i.id === input.itemId);
     if (!item) throw notFound("ITEM_NOT_FOUND", `payout item ${input.itemId} not found`);
     if (item.status !== "UNKNOWN") throw conflict("BAD_STATUS", `item status is ${item.status}; only UNKNOWN items can be resolved`);
-    // A hashless ambiguous broadcast can never be resolved: there is no leg-bound proof, so it stays quarantined forever.
-    if (!item.txHash) throw conflict("HASH_NOT_BOUND", "this leg has no tx hash bound at dispatch; it cannot be resolved or retried and stays quarantined");
+
+    const ctx = {
+      tokenAddress: payout.tokenAddress,
+      treasuryAddress: adapter.getTreasuryAddress(),
+      requiredConfirmations: need,
+      chainId: payout.chainId,
+      mode: payout.mode as SettlementMode,
+      allowedRelayers: adapter.getAllowedRelayers?.() ?? null,
+    };
+
+    // P-02: Distinguish genuinely ambiguous hashless broadcasts (permanently quarantined) from
+    // authenticated Mode A terminal `deposit_failed` legs where Hinkal confirmed no withdrawal was attempted.
+    const isHashlessModeADepositFailedPath =
+      !item.txHash &&
+      input.outcome === "FAILED" &&
+      payout.mode === "PRIVATE_SEND_BATCH" &&
+      !!payout.scheduleId &&
+      item.legIndex !== null;
+
+    if (!item.txHash && !isHashlessModeADepositFailedPath) {
+      throw conflict("HASH_NOT_BOUND", "this leg has no tx hash bound at dispatch; it cannot be resolved or retried and stays quarantined");
+    }
     if (input.txHash && !TX_RE.test(input.txHash)) throw badRequest("BAD_TX_HASH", "txHash must be 0x + 64 hex");
-    if (input.txHash && input.txHash.toLowerCase() !== item.txHash.toLowerCase()) {
+    if (item.txHash && input.txHash && input.txHash.toLowerCase() !== item.txHash.toLowerCase()) {
       throw conflict("HASH_MISMATCH", "resolution txHash differs from the tx hash bound to this leg; substituting another transaction is not allowed");
     }
-    const boundHash = item.txHash;
+    if (!item.txHash && input.txHash) {
+      throw conflict("HASH_NOT_BOUND", "cannot substitute an arbitrary txHash for a hashless leg");
+    }
+
+    const verifyUnattemptedDepositFailed = async () => {
+      const st = await adapter.getSendStatus(payout.scheduleId!);
+      const leg = st.transactions[item.legIndex!];
+      if (!leg || leg.status !== "deposit_failed" || leg.txHash) {
+        throw conflict(
+          "UNPROVEN_NON_SETTLEMENT",
+          `schedule leg is ${leg?.status ?? "missing"} (txHash=${leg?.txHash ?? "none"}); only hashless deposit_failed legs prove withdrawal was never attempted`,
+        );
+      }
+      // Also prove no other entry in the schedule settled this item's recipient.
+      for (const other of st.transactions) {
+        if (!other.txHash) continue;
+        const r = await adapter.getTransactionReceipt(other.txHash);
+        if (receiptMatchesModeAItem(item, r, ctx)) {
+          throw conflict("UNPROVEN_NON_SETTLEMENT", "another schedule transaction settled this recipient; cannot mark FAILED");
+        }
+      }
+    };
+
+    if (isHashlessModeADepositFailedPath) {
+      await verifyUnattemptedDepositFailed();
+    }
+
+    const boundHash = item.txHash ?? null;
 
     const existing = await tx.payoutResolution.findUnique({ where: { payoutItemId: item.id } });
     if (!existing) {
@@ -1042,32 +1191,31 @@ export async function resolvePayoutItem(
       throw forbidden("DUAL_CONTROL_REQUIRED", "a second staff member with the other role must confirm this resolution");
     }
     if (existing.outcome !== input.outcome) throw conflict("RESOLUTION_MISMATCH", `proposal is ${existing.outcome}, confirmation is ${input.outcome}`);
-    if (!existing.txHash || existing.txHash.toLowerCase() !== boundHash.toLowerCase()) {
+    if ((existing.txHash ?? null)?.toLowerCase() !== (boundHash ?? null)?.toLowerCase()) {
       throw conflict("PROPOSAL_HASH_MISMATCH", "the tx hash confirmed differs from the hash proposed (or the item hash changed since the proposal)");
     }
 
-    const receipt = await adapter.getTransactionReceipt(boundHash);
-    const ctx = {
-      tokenAddress: payout.tokenAddress,
-      treasuryAddress: adapter.getTreasuryAddress(),
-      requiredConfirmations: need,
-      chainId: payout.chainId,
-      mode: payout.mode as SettlementMode,
-      allowedRelayers: adapter.getAllowedRelayers?.() ?? null,
-    };
-    const ev = evaluateSettlementReceipt(item, receipt, ctx);
-    if (input.outcome === "COMPLETED") {
-      if (!ev.ok) throw conflict("RECEIPT_NOT_VERIFIED", ev.reason ?? "receipt does not prove settlement");
-      // Settlement identity claim must be unique across ALL items on this chain (including FAILED history).
-      const claimed = await tx.payoutItem.findFirst({
-        where: { settlementChainId: payout.chainId, txHash: boundHash, settlementLogIndex: ev.logIndex ?? 0, id: { not: item.id } },
-        select: { id: true },
-      });
-      if (claimed) throw conflict("SETTLEMENT_ALREADY_CLAIMED", "this settlement log already completed another payout item");
-    } else {
-      if (!(ev.verdict === "REVERTED")) {
-        throw conflict("UNPROVEN_NON_SETTLEMENT", `cannot mark FAILED without a final reverted receipt for the leg-bound tx (verdict: ${ev.verdict})`);
+    let settledLogIndex: number | undefined;
+    if (boundHash) {
+      const receipt = await adapter.getTransactionReceipt(boundHash);
+      const ev = evaluateSettlementReceipt(item, receipt, ctx);
+      if (input.outcome === "COMPLETED") {
+        if (!ev.ok) throw conflict("RECEIPT_NOT_VERIFIED", ev.reason ?? "receipt does not prove settlement");
+        // Settlement identity claim must be unique across ALL items on this chain (including FAILED history).
+        const claimed = await tx.payoutItem.findFirst({
+          where: { settlementChainId: payout.chainId, txHash: boundHash, settlementLogIndex: ev.logIndex ?? 0, id: { not: item.id } },
+          select: { id: true },
+        });
+        if (claimed) throw conflict("SETTLEMENT_ALREADY_CLAIMED", "this settlement log already completed another payout item");
+        settledLogIndex = ev.logIndex ?? 0;
+      } else {
+        if (!(ev.verdict === "REVERTED")) {
+          throw conflict("UNPROVEN_NON_SETTLEMENT", `cannot mark FAILED without a final reverted receipt for the leg-bound tx (verdict: ${ev.verdict})`);
+        }
       }
+    } else {
+      // Re-verify schedule evidence immediately before releasing activeKey on confirmation.
+      await verifyUnattemptedDepositFailed();
     }
     try {
       const res = await tx.payoutItem.updateMany({
@@ -1075,7 +1223,7 @@ export async function resolvePayoutItem(
         data: {
           status: input.outcome,
           ...(input.outcome === "FAILED" ? { activeKey: null } : {}),
-          ...(ev.ok ? { settlementLogIndex: ev.logIndex ?? 0, settlementChainId: payout.chainId } : {}),
+          ...(settledLogIndex !== undefined ? { settlementLogIndex: settledLogIndex, settlementChainId: payout.chainId } : {}),
         },
       });
       if (res.count !== 1) throw conflict("CONCURRENT_UPDATE", "item changed concurrently");
@@ -1186,10 +1334,12 @@ export async function auditVerify(viewingKey: string, chainId = BNB_CHAIN_ID) {
     formatValid: true,
     initialized: c.initialized,
     balancesVerified: c.balancesVerified,
+    readOk,
+    chainVerified: adapter.kind === "sdk" && readOk,
     adapter: adapter.kind,
     chainId,
     note: notes[c.state],
-    privateBalances: balances,
+    privateBalances: c.balancesVerified ? balances : [],
     error,
     publicPayoutLedger: payouts.map(publicPayout),
   };

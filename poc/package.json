@@ -6,6 +6,7 @@
   "scripts": {
     "poc:readonly": "tsx src/poc-readonly.ts",
     "poc:dryrun": "tsx src/poc-dryrun.ts",
+    "poc:mode-a": "tsx src/poc-live-mode-a.ts",
     "poc:live": "tsx src/poc-live.ts"
   },
   "dependencies": {

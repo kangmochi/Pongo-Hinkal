@@ -140,13 +140,16 @@ async function pollStatus(hinkal: any, scheduleId: string, timeoutMs = 15 * 60_0
 }
 
 async function main() {
+  if (process.env.ENABLE_EXPERIMENTAL_MODE_B_POC !== "1") {
+    throw new Error("Use `npm run poc:mode-a` for the approved Mode A-only Stage 5 run. Full Mode B research PoC is disabled unless ENABLE_EXPERIMENTAL_MODE_B_POC=1.");
+  }
   if (process.env.CONFIRM_LIVE !== "pongo") throw new Error("Set CONFIRM_LIVE=pongo to run live POC");
   assertBudget(SHIELD_USD + MODE_A_TOTAL_USD + MODE_B_USD + MODE_B_USD, defaultFeeHaircutUsd());
 
   const provider = new ethers.JsonRpcProvider(BNB_RPC, BNB_CHAIN_ID, { staticNetwork: true });
-  const rpcChainHex = (await provider.send("eth_chainId", [])) as string;
-  if (Number.parseInt(rpcChainHex, 16) !== BNB_CHAIN_ID) {
-    throw new Error(`RPC eth_chainId mismatch: expected ${BNB_CHAIN_ID}, got ${rpcChainHex}`);
+  const rpcChainHex: unknown = await provider.send("eth_chainId", []);
+  if (typeof rpcChainHex !== "string" || !/^0x[1-9a-fA-F][0-9a-fA-F]*$/.test(rpcChainHex) || BigInt(rpcChainHex) !== BigInt(BNB_CHAIN_ID)) {
+    throw new Error(`RPC eth_chainId mismatch or malformed quantity: expected 0x38 (${BNB_CHAIN_ID}), got ${JSON.stringify(rpcChainHex)}`);
   }
 
   // Cryptographic control of EVERY participant wallet is proven by deriving addresses from operator-controlled keys.
@@ -171,9 +174,9 @@ async function main() {
   const researcherInfo = researcher.getRecipientInfo();
   log("researcher.recipientInfo.parts", researcherInfo.split(",").length);
 
-  // Require an isolated fresh researcher private balance (baseline === 0) unless explicitly overridden.
+  // Strictly require an isolated fresh researcher private balance (baseline === 0, no override).
   const researcherBaseline = await getPrivateUsdt(researcher);
-  if (researcherBaseline !== 0n && process.env.POC_ALLOW_NONZERO_BASELINE !== "1") {
+  if (researcherBaseline !== 0n) {
     throw new Error(`Fresh isolated researcher wallet required (expected 0 private USDT baseline, got ${researcherBaseline})`);
   }
 

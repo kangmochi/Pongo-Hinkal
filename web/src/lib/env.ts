@@ -43,6 +43,22 @@ export function assertProductionChainId(raw: string | undefined = process.env.CH
   return 56;
 }
 
+/**
+ * Strict JSON-RPC QUANTITY parser for eth_chainId (P-03).
+ * Rejects unprefixed numbers ("38"), trailing junk ("0x38junk"), decimals, newlines, and whitespace.
+ * Accepts only canonical hex quantity equal to 56 (0x38).
+ */
+export function parseStrictBscChainIdHex(raw: unknown): number {
+  if (typeof raw !== "string" || !/^0x[1-9a-fA-F][0-9a-fA-F]*$/.test(raw)) {
+    throw new Error(`Invalid RPC eth_chainId quantity: ${JSON.stringify(raw)}`);
+  }
+  const n = BigInt(raw);
+  if (n !== 56n) {
+    throw new Error(`RPC eth_chainId mismatch: expected 56 (0x38), got ${n.toString()} (${raw})`);
+  }
+  return 56;
+}
+
 /** Durable PostgreSQL URL check used by both DB init and SDK adapter. */
 export function assertDurableDatabaseUrl(url: string | undefined = process.env.DATABASE_URL): string {
   if (!url) throw new Error("DATABASE_URL is required (see .env.example)");

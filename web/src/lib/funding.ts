@@ -246,3 +246,38 @@ export function evaluateSettlementReceipt(
   }
   return { ok: true, verdict: "SETTLED", logIndex: proof.logIndex };
 }
+
+/**
+ * Checks whether a found, successful Mode A receipt actually transfers the expected token from a
+ * canonical Hinkal contract to this item's recipientAddress within fee bounds (independent of
+ * confirmation count). Used before binding a candidate relayer txHash so reordered schedule
+ * responses can never permanently bind another leg's hash (P-02).
+ */
+export function receiptMatchesModeAItem(
+  item: SettlementItem,
+  receipt: SettlementReceipt,
+  ctx: SettlementContext,
+): boolean {
+  if (!receipt.found || !receipt.success) return false;
+  if (receipt.chainId === null || receipt.chainId !== ctx.chainId) return false;
+  if (!receipt.from) return false;
+  if (ctx.allowedRelayers && ctx.allowedRelayers.size > 0) {
+    const fromLc = receipt.from.toLowerCase();
+    const isTreasury = ctx.treasuryAddress ? fromLc === ctx.treasuryAddress.toLowerCase() : false;
+    if (!isTreasury && !ctx.allowedRelayers.has(fromLc)) return false;
+  }
+  if (!receipt.to || !HINKAL_BSC_ADDRESSES.has(receipt.to.toLowerCase())) return false;
+  if (!item.recipientAddress) return false;
+  const token = ctx.tokenAddress.toLowerCase();
+  const amt = BigInt(item.amount);
+  const feeBps = ctx.maxRelayerFeeBps ?? DEFAULT_MODE_A_FEE_TOLERANCE_BPS;
+  const minNet = amt - (amt * BigInt(feeBps)) / 10_000n;
+  return receipt.transfers.some((t) => {
+    if (t.token.toLowerCase() !== token) return false;
+    if (!HINKAL_BSC_ADDRESSES.has(t.from.toLowerCase())) return false;
+    if (t.to.toLowerCase() !== item.recipientAddress!.toLowerCase()) return false;
+    if (!/^[0-9]+$/.test(t.amount)) return false;
+    const got = BigInt(t.amount);
+    return got > 0n && got <= amt && got >= minNet;
+  });
+}

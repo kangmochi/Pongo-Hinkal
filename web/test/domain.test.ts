@@ -9,7 +9,7 @@ import { AppError } from "../src/lib/errors";
 import { parseUnitsStrict, UINT256_MAX } from "../src/lib/money";
 import { evaluateFundingEvidence, evaluateSettlementReceipt, hashRecipientInfo, HINKAL_BSC_ADDRESSES, NATIVE_TOKEN } from "../src/lib/funding";
 import { classifyAudit, parseConfirmationsRequired } from "../src/lib/services";
-import { parseHinkalAdapter, parsePongoMode, assertProductionChainId, assertDurableDatabaseUrl } from "../src/lib/env";
+import { parseHinkalAdapter, parsePongoMode, assertProductionChainId, assertDurableDatabaseUrl, parseStrictBscChainIdHex } from "../src/lib/env";
 import { getAdapter, setAdapter } from "../src/lib/hinkal";
 import { SdkHinkalAdapter } from "../src/lib/hinkal/sdk";
 import { publicReport } from "../src/lib/dto";
@@ -514,6 +514,13 @@ describe("config & SDK fail-closed guards (round 4 + P-03)", () => {
       // Mode B1 & B2 remain fail-closed in SDK production
       await expect(sdk.privateTransfer({ chainId: 56, token: DEFAULT_TOKEN, amount: "1", recipientInfoRaw: INFO })).rejects.toThrow(/disabled in SDK production/);
       await expect(sdk.depositForOther({ chainId: 56, token: DEFAULT_TOKEN, amount: "1", recipientInfoRaw: INFO })).rejects.toThrow(/disabled in SDK production/);
+      // Strict JSON-RPC quantity check (P-03): reject malformed strings that parseInt("...", 16) would falsely accept as 56
+      expect(parseStrictBscChainIdHex("0x38")).toBe(56);
+      for (const bad of ["38", "0x38junk", "0x38.9", "0x38\n0x61", "0x38 ", " 0x38", "0x038", "0x61", "", null, undefined]) {
+        expect(() => parseStrictBscChainIdHex(bad), String(bad)).toThrow();
+        const malformedSdk = new SdkHinkalAdapter({ send: async () => bad } as any);
+        await expect(malformedSdk.checkHealth()).rejects.toThrow();
+      }
     } finally {
       for (const [k, v] of Object.entries(snap)) {
         if (v === undefined) delete process.env[k];
