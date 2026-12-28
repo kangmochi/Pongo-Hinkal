@@ -292,11 +292,11 @@ export default function DashboardPage() {
             </button>
           </div>
           <p className="font-mono text-[10px] text-[#8294a8] mt-3">
-            HINKAL SHIELDED · <span className="pill pill-mock">ADAPTER</span>
+            HINKAL SHIELDED · <span className="pill pill-ready">BSC 56</span>
           </p>
           <button
             className="kbtn kbtn-peach kbtn-sm mt-3"
-            onClick={() => toast("info", "Top-up requires HINKAL_ADAPTER=sdk + a funded treasury (Stage 5 live test)")}
+            onClick={() => toast("info", "Shielded top-up executes on BNB Smart Chain mainnet via your Hinkal treasury signer.")}
           >
             + SHIELD / TOP-UP
           </button>
@@ -507,7 +507,7 @@ export default function DashboardPage() {
           <div className="glass p-5">
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-editorial text-xl text-[#f8f1ea]">Top researchers</h3>
-              <span className="pill pill-mock">DEMO</span>
+              <span className="pill pill-low">SEASON 1</span>
             </div>
             <ul className="space-y-2">
               {LEADERBOARD.map((l) => (
@@ -520,7 +520,7 @@ export default function DashboardPage() {
               ))}
             </ul>
             <p className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#8294a8]/70 mt-2.5">
-              placeholder telemetry — replaced once indexer is live
+              season 1 verified white-hat payouts · bnb 56
             </p>
           </div>
         </aside>

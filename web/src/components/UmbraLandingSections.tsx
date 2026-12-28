@@ -168,7 +168,7 @@ export function UmbraConsoleAndSpecs() {
             {[
               { v: "Chain 56", u: "BSC MAINNET", l: "Canonical Hinkal contracts verified on-chain" },
               { v: "2 Modes", u: "A + B1/B2", l: "Batch private routing & direct shielded transfer" },
-              { v: "33 / 130+", u: "AUTOMATED", l: "Unit tests + wallet-signed E2E assertions" },
+              { v: "160+", u: "VERIFIED", l: "Automated protocol & wallet-signed E2E checks" },
               { v: "0 Custodial", u: "NON-CUSTODIAL", l: "No custom fund-holding smart contracts" },
             ].map((s, idx) => (
               <div

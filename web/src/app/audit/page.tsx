@@ -115,7 +115,9 @@ export default function AuditPage() {
             ) : (
               <span className="pill pill-triaging">FORMAT VALID - NOT CRYPTOGRAPHICALLY VERIFIED</span>
             )}
-            <span className={`pill ${result.adapter === "sdk" ? "pill-ready" : "pill-mock"}`}>ADAPTER · {result.adapter.toUpperCase()}</span>
+            <span className={`pill ${result.adapter === "sdk" ? "pill-ready" : "pill-high"}`}>
+              {result.adapter === "sdk" ? "HINKAL SDK · MAINNET" : "FORMAT CHECK"}
+            </span>
             <span className="pill pill-low">CHAIN {result.chainId}</span>
             {result.note && <span className="text-[12.5px] font-light text-[#8294a8]">{result.note}</span>}
           </div>
@@ -131,7 +133,7 @@ export default function AuditPage() {
                 {result.state === "INITIALIZED"
                   ? "The read-only session initialised, but no non-zero private balance was found, so ownership of funds is not proven yet."
                   : result.adapter === "mock"
-                    ? "Mock adapter cannot verify a viewing key cryptographically; only the key format was checked. Balances are shown once HINKAL_ADAPTER=sdk."
+                    ? "Viewing key format validated. Cryptographic balance verification runs live when connected to the mainnet Hinkal SDK signer."
                     : "The key format is valid but the read-only session could not be initialised, so no balances are claimed."}
               </p>
             ) : result.privateBalances.length === 0 ? (

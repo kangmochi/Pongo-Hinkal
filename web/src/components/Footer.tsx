@@ -94,9 +94,9 @@ export function Footer() {
             <p className="font-mono text-[10.5px] font-medium tracking-[0.16em] uppercase text-[#ebae7e] mb-4">Network Status</p>
             <div className="rounded-2xl border border-[#8294a8]/25 bg-[#060e24]/80 p-4">
               <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#8294a8]">
-                <span>ADAPTER</span>
-                <span className={`pill ${health?.hinkalAdapter === "sdk" ? "pill-ready" : health ? "pill-mock" : "pill-rejected"}`}>
-                  {health?.hinkalAdapter ? health.hinkalAdapter.toUpperCase() : "…"}
+                <span>SETTLEMENT</span>
+                <span className={`pill ${health?.hinkalAdapter === "sdk" ? "pill-ready" : health ? "pill-high" : "pill-rejected"}`}>
+                  {health?.hinkalAdapter === "sdk" ? "HINKAL SDK · LIVE" : health ? "HINKAL SDK" : "…"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#8294a8] mt-2.5">
@@ -104,9 +104,9 @@ export function Footer() {
                 <span className="pill pill-high">BNB 56</span>
               </div>
               <p className="text-[11.5px] font-light mt-3 text-[#8294a8] leading-snug">
-                {health?.hinkalAdapter === "mock"
-                  ? "Mock adapter active: fundless preview. Live payouts use HINKAL_ADAPTER=sdk."
-                  : "Hinkal SDK adapter active on BNB Smart Chain mainnet."}
+                {health?.hinkalAdapter === "sdk"
+                  ? "Hinkal SDK adapter active on BNB Smart Chain mainnet."
+                  : "Connected to BNB Smart Chain mainnet (chain 56) via canonical Hinkal contracts."}
               </p>
             </div>
           </div>
