@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePongo } from "./PongoProvider";
 import { apiCall, fmtUnits } from "./ui";
-import { CornerBrackets } from "./HudPrimitives";
 
 const TIER_DESC: Record<string, string> = {
   CRITICAL: "Direct loss of funds / protocol insolvency",
@@ -58,15 +57,14 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
   };
 
   return (
-    <div className="bracket-box hud-card p-5 sm:p-6">
-      <CornerBrackets />
-      <div className="flex items-center justify-between gap-2 mb-5 border-b border-[#ebeafa]/10 pb-3.5">
-        <h3 className="text-xl font-medium tracking-[-0.01em] text-[#ededf8]">Submit a report</h3>
+    <div className="glass glass-edge p-6">
+      <div className="flex items-center justify-between gap-2 mb-5 border-b border-[#8294a8]/18 pb-4">
+        <h3 className="font-editorial text-2xl text-[#f8f1ea]">Submit a report</h3>
         <span className="pill pill-triaging">PoC → TRIAGE</span>
       </div>
 
       {!session && (
-        <p className="text-[13px] border border-[#f3ba2f]/40 bg-[#f3ba2f]/[0.07] px-3 py-2 text-[#ffd86b] mb-4">
+        <p className="rounded-xl text-[13px] border border-[#ebae7e]/40 bg-[#ebae7e]/[0.08] px-3.5 py-2.5 text-[#ebae7e] mb-4">
           Sign in with your wallet to submit a report.{" "}
           <button className="underline font-mono uppercase text-xs ml-1" onClick={() => setAuthOpen(true)}>Sign in →</button>
         </p>
@@ -74,12 +72,12 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
 
       <div className="grid gap-4">
         <label>
-          <span className="hlabel">Vulnerability title</span>
-          <input className="hinput" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Reentrancy in withdraw() drains pool" maxLength={140} />
+          <span className="klabel">Vulnerability title</span>
+          <input className="kinput" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Reentrancy in withdraw() drains pool" maxLength={140} />
         </label>
 
         <div>
-          <span className="hlabel">Severity (proposed — security lead confirms on triage)</span>
+          <span className="klabel">Severity (proposed — security lead confirms on triage)</span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {severities.map((s) => {
               const active = severity === s;
@@ -88,54 +86,54 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
                   key={s}
                   type="button"
                   onClick={() => setSeverity(s)}
-                  className={`border px-2.5 py-2.5 text-left transition-all cursor-pointer ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
                     active
-                      ? "border-[#9eb7f8]/60 bg-[#9eb7f8]/[0.1] shadow-[0_0_18px_rgba(158,183,248,0.12)]"
-                      : "border-[#ebeafa]/10 bg-[#040414] opacity-70 hover:opacity-100"
+                      ? "border-[#ebae7e]/65 bg-[#1e3d6e]/60"
+                      : "border-[#8294a8]/20 bg-[#060e24]/60 opacity-70 hover:opacity-100"
                   }`}
                 >
                   <span className={`pill ${s === "CRITICAL" ? "pill-critical" : s === "HIGH" ? "pill-high" : s === "MEDIUM" ? "pill-medium" : "pill-low"}`}>{s}</span>
-                  <p className="font-mono text-[11px] font-medium text-[#ededf8] mt-2">{fmtUnits(tiers[s] ?? "0", 18, 0)} USDT</p>
+                  <p className="font-mono text-[11px] font-medium text-[#f8f1ea] mt-2">{fmtUnits(tiers[s] ?? "0", 18, 0)} USDT</p>
                 </button>
               );
             })}
           </div>
-          <p className="text-[12px] font-light text-[#ededf8]/55 mt-2">{TIER_DESC[severity]}</p>
+          <p className="text-[12px] font-light text-[#8294a8] mt-2">{TIER_DESC[severity]}</p>
         </div>
 
         <label>
-          <span className="hlabel">PoC summary (reproduction steps, impact)</span>
-          <textarea className="hinput min-h-[115px]" value={poc} onChange={(e) => setPoc(e.target.value)} placeholder="1. Deploy attacker contract… 2. Call withdraw() with…" maxLength={20000} />
+          <span className="klabel">PoC summary (reproduction steps, impact)</span>
+          <textarea className="kinput min-h-[115px]" value={poc} onChange={(e) => setPoc(e.target.value)} placeholder="1. Deploy attacker contract… 2. Call withdraw() with…" maxLength={20000} />
         </label>
 
         <div>
-          <span className="hlabel">Payout destination</span>
+          <span className="klabel">Payout destination</span>
           <div className="grid sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => setMode("PUBLIC_ROUTING")}
-              className={`border p-3 text-left transition-all cursor-pointer ${
+              className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
                 mode === "PUBLIC_ROUTING"
-                  ? "border-[#00ffd5]/50 bg-[#00ffd5]/[0.07]"
-                  : "border-[#ebeafa]/10 bg-[#040414] opacity-70 hover:opacity-100"
+                  ? "border-[#e66c27]/75 bg-[#e66c27]/[0.12]"
+                  : "border-[#8294a8]/20 bg-[#060e24]/60 opacity-75 hover:opacity-100"
               }`}
             >
-              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-[#ededf8]">MODE A · PUBLIC ADDRESS</p>
-              <p className="text-[12px] font-light mt-1.5 leading-snug text-[#ededf8]/62">
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#f8f1ea]">MODE A · PUBLIC ADDRESS</p>
+              <p className="text-[12px] font-light mt-1.5 leading-snug text-[#8294a8]">
                 Paid via private_send batch to your signed-in wallet address. For a fresh address, sign in with that wallet instead.
               </p>
             </button>
             <button
               type="button"
               onClick={() => setMode("SHIELDED_BALANCE")}
-              className={`border p-3 text-left transition-all cursor-pointer ${
+              className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
                 mode === "SHIELDED_BALANCE"
-                  ? "border-[#00ffd5]/50 bg-[#00ffd5]/[0.07]"
-                  : "border-[#ebeafa]/10 bg-[#040414] opacity-70 hover:opacity-100"
+                  ? "border-[#e66c27]/75 bg-[#e66c27]/[0.12]"
+                  : "border-[#8294a8]/20 bg-[#060e24]/60 opacity-75 hover:opacity-100"
               }`}
             >
-              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-[#ededf8]">MODE B · HINKAL SHIELDED</p>
-              <p className="text-[12px] font-light mt-1.5 leading-snug text-[#ededf8]/62">
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#f8f1ea]">MODE B · HINKAL SHIELDED</p>
+              <p className="text-[12px] font-light mt-1.5 leading-snug text-[#8294a8]">
                 Paid into your Hinkal private balance (private_transfer / depositForOther). No public address is collected or stored.
               </p>
             </button>
@@ -143,30 +141,30 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
         </div>
 
         {mode === "PUBLIC_ROUTING" ? (
-          <div className="border border-dashed border-[#ebeafa]/20 bg-[#040414] px-3.5 py-2.5">
-            <span className="hlabel">Recipient (your signed-in wallet)</span>
-            <p className="font-mono text-[12px] text-[#ededf8] break-all">{session?.address ?? "— sign in to continue"}</p>
+          <div className="rounded-xl border border-dashed border-[#8294a8]/30 bg-[#060e24]/70 px-3.5 py-2.5">
+            <span className="klabel">Recipient (your signed-in wallet)</span>
+            <p className="font-mono text-[12px] text-[#f8f1ea] break-all">{session?.address ?? "— sign in to continue"}</p>
           </div>
         ) : (
           <label>
-            <span className="hlabel">Hinkal recipientInfoRaw — paste raw, never trim</span>
-            <textarea className="hinput min-h-[68px] font-mono text-[11px]" value={info} onChange={(e) => setInfo(e.target.value)} placeholder="0x…,123…,456…,789…,1011…,0x…" />
-            <p className="text-[12px] font-light text-[#ededf8]/55 mt-1.5">
-              From <code className="font-mono text-[#9eb7f8]">hinkal.getRecipientInfo()</code> in your Hinkal app. Stored byte-for-byte; format 5–6 comma-separated components, no whitespace.
+            <span className="klabel">Hinkal recipientInfoRaw — paste raw, never trim</span>
+            <textarea className="kinput min-h-[68px] font-mono text-[11px]" value={info} onChange={(e) => setInfo(e.target.value)} placeholder="0x…,123…,456…,789…,1011…,0x…" />
+            <p className="text-[12px] font-light text-[#8294a8] mt-1.5">
+              From <code className="font-mono text-[#ebae7e]">hinkal.getRecipientInfo()</code> in your Hinkal app. Stored byte-for-byte; format 5–6 comma-separated components, no whitespace.
             </p>
           </label>
         )}
 
-        {err && <p className="font-mono text-xs border border-[#ff2e58]/50 bg-[#ff2e58]/10 px-3 py-2 text-[#ff8aa1]">✕ {err}</p>}
+        {err && <p className="rounded-xl font-mono text-xs border border-[#e66c27]/60 bg-[#e66c27]/12 px-3 py-2 text-[#ff9e66]">✕ {err}</p>}
         {done && (
-          <p className="font-mono text-xs border border-[#00ffd5]/50 bg-[#00ffd5]/10 px-3 py-2 text-[#00ffd5]">
+          <p className="rounded-xl font-mono text-xs border border-[#6ee7b7]/50 bg-[#6ee7b7]/10 px-3 py-2 text-[#6ee7b7]">
             ✓ Report saved — ID <span className="font-semibold">{done.id}</span> (status SUBMITTED). Track it in the Dashboard.
           </p>
         )}
 
         <div className="flex items-center justify-between gap-2 pt-1">
-          <p className="font-mono text-[10px] text-[#ededf8]/45 uppercase tracking-[0.12em] hidden sm:block">Report ID is generated automatically</p>
-          <button className="hbtn hbtn-teal" disabled={busy || !session} onClick={submit}>{busy ? "SUBMITTING…" : "SUBMIT REPORT →"}</button>
+          <p className="font-mono text-[10px] text-[#8294a8] uppercase tracking-[0.12em] hidden sm:block">Report ID is generated automatically</p>
+          <button className="kbtn kbtn-solid" disabled={busy || !session} onClick={submit}>{busy ? "SUBMITTING…" : "SUBMIT REPORT →"}</button>
         </div>
       </div>
     </div>
