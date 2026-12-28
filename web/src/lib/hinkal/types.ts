@@ -69,4 +69,8 @@ export interface HinkalAdapter {
   getAllowedRelayers?(): Set<string> | null;
   /** Verify live RPC chain identity (P-03): SDK checks eth_chainId === 56; mock reports chainVerified: false */
   checkHealth(): Promise<AdapterHealth>;
+  /** Supported payout modes for this adapter configuration (X-06: SDK production is Mode A-only) */
+  supportedPayoutModes(): ("PRIVATE_SEND_BATCH" | "PRIVATE_TRANSFER" | "DEPOSIT_FOR_OTHER")[];
+  /** Supported report payout destination modes (X-06: SDK production is PUBLIC_ROUTING-only) */
+  supportedReportModes(): ("PUBLIC_ROUTING" | "SHIELDED_BALANCE")[];
 }

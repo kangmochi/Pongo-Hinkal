@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePongo } from "./PongoProvider";
 import { apiCall, fmtUnits } from "./ui";
@@ -20,10 +20,25 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
   const [severity, setSeverity] = useState(severities[1] ?? severities[0] ?? "HIGH");
   const [poc, setPoc] = useState("");
   const [mode, setMode] = useState<"PUBLIC_ROUTING" | "SHIELDED_BALANCE">("PUBLIC_ROUTING");
+  const [supportedReportModes, setSupportedReportModes] = useState<string[]>(["PUBLIC_ROUTING"]);
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<{ id: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((j) => {
+        if (Array.isArray(j.supportedReportModes)) {
+          setSupportedReportModes(j.supportedReportModes);
+          if (!j.supportedReportModes.includes("SHIELDED_BALANCE")) setMode("PUBLIC_ROUTING");
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const shieldedEnabled = supportedReportModes.includes("SHIELDED_BALANCE");
 
   const submit = async () => {
     setErr(null);
@@ -125,16 +140,23 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
             </button>
             <button
               type="button"
-              onClick={() => setMode("SHIELDED_BALANCE")}
-              className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
-                mode === "SHIELDED_BALANCE"
-                  ? "border-[#e66c27]/75 bg-[#e66c27]/[0.12]"
-                  : "border-[#8294a8]/20 bg-[#060e24]/60 opacity-75 hover:opacity-100"
+              disabled={!shieldedEnabled}
+              onClick={() => shieldedEnabled && setMode("SHIELDED_BALANCE")}
+              className={`rounded-2xl border p-3.5 text-left transition-all ${
+                !shieldedEnabled
+                  ? "border-[#8294a8]/15 bg-[#060e24]/35 opacity-45 cursor-not-allowed"
+                  : mode === "SHIELDED_BALANCE"
+                    ? "border-[#e66c27]/75 bg-[#e66c27]/[0.12] cursor-pointer"
+                    : "border-[#8294a8]/20 bg-[#060e24]/60 opacity-75 hover:opacity-100 cursor-pointer"
               }`}
             >
-              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#f8f1ea]">MODE B · HINKAL SHIELDED</p>
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#f8f1ea]">
+                MODE B · HINKAL SHIELDED {!shieldedEnabled && "(DISABLED)"}
+              </p>
               <p className="text-[12px] font-light mt-1.5 leading-snug text-[#8294a8]">
-                Paid into your Hinkal private balance (private_transfer / depositForOther). No public address is collected or stored.
+                {shieldedEnabled
+                  ? "Paid into your Hinkal private balance (private_transfer / depositForOther). No public address is collected or stored."
+                  : "Disabled in Mode A-only mainnet configuration until recipient-bound shielded proofs are live."}
               </p>
             </button>
           </div>

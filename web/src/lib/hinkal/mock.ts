@@ -217,4 +217,12 @@ export class MockHinkalAdapter implements HinkalAdapter {
   async checkHealth(): Promise<AdapterHealth> {
     return { chainId: 56, chainVerified: false };
   }
+
+  supportedPayoutModes(): ("PRIVATE_SEND_BATCH" | "PRIVATE_TRANSFER" | "DEPOSIT_FOR_OTHER")[] {
+    return ["PRIVATE_SEND_BATCH", "PRIVATE_TRANSFER", "DEPOSIT_FOR_OTHER"];
+  }
+
+  supportedReportModes(): ("PUBLIC_ROUTING" | "SHIELDED_BALANCE")[] {
+    return ["PUBLIC_ROUTING", "SHIELDED_BALANCE"];
+  }
 }

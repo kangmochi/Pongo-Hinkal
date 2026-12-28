@@ -259,4 +259,12 @@ export class SdkHinkalAdapter implements HinkalAdapter {
   getAllowedRelayers(): Set<string> | null {
     return this.allowedRelayers;
   }
+
+  supportedPayoutModes(): ("PRIVATE_SEND_BATCH" | "PRIVATE_TRANSFER" | "DEPOSIT_FOR_OTHER")[] {
+    return ["PRIVATE_SEND_BATCH"];
+  }
+
+  supportedReportModes(): ("PUBLIC_ROUTING" | "SHIELDED_BALANCE")[] {
+    return ["PUBLIC_ROUTING"];
+  }
 }

@@ -170,11 +170,19 @@ describe("planPayout with RewardAllocations", () => {
     });
     expectCode(() => planPayout({ program, reports: [active], spentSoFar: 200n * U, mode: "PRIVATE_SEND_BATCH", now: NOW }), "NOTHING_TO_PAY");
   });
-  it("budget exceeded, duplicates, not READY, already paid", () => {
+  it("budget exceeded, duplicates, identical Mode A economic legs (X-04), not READY, already paid", () => {
     expectCode(() => planPayout({ program: { ...program, allocatedBudget: (100n * U).toString() }, reports: [report()], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "BUDGET_EXCEEDED");
     expectCode(() => planPayout({ program, reports: [report({ status: "TRIAGING" })], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "REPORT_NOT_READY");
     expectCode(() => planPayout({ program, reports: [report({ status: "PAID" })], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "ALREADY_PAID");
     expectCode(() => planPayout({ program, reports: [report(), report()], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "DUPLICATE_REPORT");
+    const dupEcon = report({
+      id: "r-dup-econ",
+      allocations: [
+        { id: "ae1", role: "FINDER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (100n * U).toString() },
+        { id: "ae2", role: "TRIAGER", recipientAddress: "0x1111111111111111111111111111111111111111", recipientInfoRaw: null, amount: (100n * U).toString() },
+      ],
+    });
+    expectCode(() => planPayout({ program, reports: [dupEcon], spentSoFar: 0n, mode: "PRIVATE_SEND_BATCH", now: NOW }), "DUPLICATE_ECONOMIC_LEG");
   });
 });
 

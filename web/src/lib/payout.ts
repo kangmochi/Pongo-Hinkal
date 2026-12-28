@@ -139,6 +139,23 @@ export function planPayout(args: {
     }
   }
 
+  if (mode === "PRIVATE_SEND_BATCH") {
+    // X-04: Mode A receipt matching identifies legs by (recipientAddress, tokenAddress, amount).
+    // Reject identical economic legs in the same batch before any intent or broadcast so partial
+    // failures can never become indistinguishable.
+    const economicKeys = new Set<string>();
+    for (const it of items) {
+      const ek = `${(it.recipientAddress ?? "").toLowerCase()}|${it.amount}`;
+      if (economicKeys.has(ek)) {
+        throw conflict(
+          "DUPLICATE_ECONOMIC_LEG",
+          `Mode A batch cannot contain two identical (recipient, amount) legs (${it.recipientAddress}, ${it.amount}); use distinct addresses or amounts`,
+        );
+      }
+      economicKeys.add(ek);
+    }
+  }
+
   const total = items.reduce((acc, x) => acc + BigInt(x.amount), 0n);
   const budget = BigInt(program.allocatedBudget);
   if (spentSoFar + total > budget) throw conflict("BUDGET_EXCEEDED", `total ${total} + committed ${spentSoFar} exceeds budget ${budget}`);

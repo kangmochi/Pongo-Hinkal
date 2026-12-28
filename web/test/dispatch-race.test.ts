@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { describe, expect, it, afterEach } from "vitest";
+import { describe, expect, it, afterEach, vi } from "vitest";
 import { prisma } from "../src/lib/db";
-import { createPayout, pollPayout, resolvePayoutItem, auditVerify } from "../src/lib/services";
+import { createPayout, dispatchPayout, pollPayout, resolvePayoutItem, auditVerify, getProgram, listPayouts, getPayout, submitReport } from "../src/lib/services";
 import { MockHinkalAdapter } from "../src/lib/hinkal/mock";
 import { setAdapter } from "../src/lib/hinkal";
 import { HINKAL_BSC_ADDRESSES } from "../src/lib/funding";
@@ -666,5 +666,338 @@ describe("P-02 dispatch lease & concurrent poll regression (Mode A & Mode B)", (
       if (prevDb === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = prevDb;
     }
+  });
+
+  it("X-01: terminal late-success conflict pauses program and pulls report out of PAID instead of only logging", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "X01 Conflict",
+        slug: `x01-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "200" }),
+        allocatedBudget: "200",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "X01 race",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-01 replacement vs late-success conflict.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "PAID",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_1, amount: "200" }] },
+      },
+      include: { allocations: true },
+    });
+    const allocId = rep.allocations[0].id;
+    const oldHash = "0x" + randomBytes(32).toString("hex");
+    const newHash = "0x" + randomBytes(32).toString("hex");
+
+    const oldPayout = await prisma.payout.create({
+      data: {
+        programId: prog.id,
+        reportIdsJson: JSON.stringify([rep.id]),
+        totalAmount: "200",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        mode: "PRIVATE_SEND_BATCH",
+        status: "FAILED",
+        dispatchState: "DISPATCHED",
+        items: {
+          create: [{ allocationId: allocId, activeKey: null, legIndex: 0, recipientAddress: RECIPIENT_1, amount: "200", status: "FAILED", txHash: oldHash }],
+        },
+      },
+    });
+    // Replacement already settled and holds activeKey = allocId
+    await prisma.payout.create({
+      data: {
+        programId: prog.id,
+        reportIdsJson: JSON.stringify([rep.id]),
+        totalAmount: "200",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        mode: "PRIVATE_SEND_BATCH",
+        status: "COMPLETED",
+        dispatchState: "DISPATCHED",
+        items: {
+          create: [{ allocationId: allocId, activeKey: allocId, legIndex: 0, recipientAddress: RECIPIENT_1, amount: "200", status: "COMPLETED", txHash: newHash, settlementChainId: 56, settlementLogIndex: 0 }],
+        },
+      },
+    });
+
+    const adapter = new MockHinkalAdapter();
+    adapter.getTransactionReceipt = async () => ({
+      found: true,
+      success: true,
+      confirmations: 3,
+      chainId: 56,
+      from: "0x9999999999999999999999999999999999999999",
+      to: HINKAL_CORE,
+      transfers: [{ token: DEFAULT_TOKEN, from: HINKAL_CORE, to: RECIPIENT_1, amount: "200", logIndex: 5 }],
+      logEmitters: [HINKAL_CORE],
+    });
+    setAdapter(adapter);
+
+    const rechecked = await pollPayout(oldPayout.id, LEAD);
+    expect(rechecked.status).toBe("RECONCILING");
+    const progAfter = await prisma.program.findUniqueOrThrow({ where: { id: prog.id } });
+    expect(progAfter.status).toBe("PAUSED");
+    const repAfter = await prisma.report.findUniqueOrThrow({ where: { id: rep.id } });
+    expect(repAfter.status).toBe("READY");
+  });
+
+  it("X-03: reopened leg supersedes prior CONFIRMED resolution so fresh dual-control succeeds once schedule recovers", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "X03 Superseded",
+        slug: `x03-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "200" }),
+        allocatedBudget: "5000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "X03 reopen",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-03 resolution superseding after reopen.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_1, amount: "200" }] },
+      },
+    });
+
+    let healthySchedule = true;
+    const adapter = new MockHinkalAdapter();
+    adapter.getSendStatus = async (scheduleId: string) => ({
+      scheduleId,
+      chainId: 56,
+      transactions: healthySchedule
+        ? [{ status: "deposit_failed", scheduledTime: new Date().toISOString(), txHash: null }]
+        : [], // transient incomplete schedule triggers reopen in global guard
+    });
+    setAdapter(adapter);
+
+    const created = await createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE);
+    const polled = await pollPayout(created.id, FINANCE);
+    const itemId = polled.items[0].id;
+
+    // 1st dual-control confirmation -> FAILED + CONFIRMED resolution
+    await resolvePayoutItem(created.id, { itemId, outcome: "FAILED", reason: "deposit_failed confirmed 1" }, FINANCE);
+    const res1 = await resolvePayoutItem(created.id, { itemId, outcome: "FAILED", reason: "deposit_failed confirmed 1" }, LEAD);
+    expect(res1.status).toBe("FAILED");
+
+    // Transient incomplete schedule during retry -> reopens item AND supersedes old CONFIRMED resolution
+    healthySchedule = false;
+    await expect(createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE)).rejects.toThrow(/reopened/);
+
+    // Schedule recovers -> fresh dual-control MUST succeed (no RESOLUTION_FINAL deadlock!)
+    healthySchedule = true;
+    await resolvePayoutItem(created.id, { itemId, outcome: "FAILED", reason: "deposit_failed re-proposed after recovery" }, FINANCE);
+    const res2 = await resolvePayoutItem(created.id, { itemId, outcome: "FAILED", reason: "deposit_failed re-confirmed after recovery" }, LEAD);
+    expect(res2.status).toBe("FAILED");
+  });
+
+  it("X-05: anonymous program/payout/audit views withhold unpublished PENDING payouts and commitments", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "X05 Privacy",
+        slug: `x05-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "200" }),
+        allocatedBudget: "1000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "X05 hidden severity",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-05 embargo side-channel privacy test.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_1, amount: "200" }] },
+      },
+    });
+
+    setAdapter(new MockHinkalAdapter());
+    const created = await createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE);
+
+    // Anonymous callers MUST NOT see the pending payout or its 200 commitment
+    const pubProg = await getProgram(prog.id, null);
+    expect(pubProg.payouts).toHaveLength(0);
+    expect(pubProg.budget.committed).toBe("0");
+    const pubList = await listPayouts({ programId: prog.id, limit: 20, cursor: null }, null);
+    expect(pubList.payouts).toHaveLength(0);
+    await expect(getPayout(created.id, null)).rejects.toThrow(/not found/);
+
+    // Staff still sees the pending payout and live 200 commitment
+    const staffProg = await getProgram(prog.id, FINANCE);
+    expect(staffProg.payouts).toHaveLength(1);
+    expect(staffProg.budget.committed).toBe("200");
+    const staffPayout = await getPayout(created.id, FINANCE);
+    expect(staffPayout.id).toBe(created.id);
+  });
+
+  it("X-06: Mode A-only adapter rejects Mode B report and payout BEFORE writing any durable DB rows", async () => {
+    const modeAOnlyAdapter = Object.assign(new MockHinkalAdapter(), {
+      supportedPayoutModes: () => ["PRIVATE_SEND_BATCH"] as ("PRIVATE_SEND_BATCH" | "PRIVATE_TRANSFER" | "DEPOSIT_FOR_OTHER")[],
+      supportedReportModes: () => ["PUBLIC_ROUTING"] as ("PUBLIC_ROUTING" | "SHIELDED_BALANCE")[],
+    });
+    setAdapter(modeAOnlyAdapter);
+
+    const { programId, reportId } = await seedReadyShieldedReport("x06-disabled");
+    const payoutsBefore = await prisma.payout.count({ where: { programId } });
+    const reportsBefore = await prisma.report.count({ where: { programId } });
+
+    await expect(
+      submitReport(
+        programId,
+        { title: "Blocked shielded", severity: "LOW", pocSummary: "Full reproduction steps for disabled Mode B report submission.", payoutMode: "SHIELDED_BALANCE", recipientInfoRaw: uniqueInfo() },
+        FINANCE,
+      ),
+    ).rejects.toThrow(/disabled/);
+    expect(await prisma.report.count({ where: { programId } })).toBe(reportsBefore);
+
+    await expect(createPayout({ programId, reportIds: [reportId], mode: "DEPOSIT_FOR_OTHER" }, FINANCE)).rejects.toThrow(/disabled/);
+    await expect(createPayout({ programId, reportIds: [reportId], mode: "PRIVATE_TRANSFER" }, FINANCE)).rejects.toThrow(/disabled/);
+    expect(await prisma.payout.count({ where: { programId } })).toBe(payoutsBefore);
+  });
+
+  it("X-02: post-broadcast DB persistence failure throws DISPATCH_EVIDENCE_PERSIST_FAILED without wiping to hashless UNKNOWN", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "X02 Persist Fail",
+        slug: `x02-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "200" }),
+        allocatedBudget: "5000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "X02 persist",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-02 post-broadcast DB persistence failure.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_1, amount: "200" }] },
+      },
+      include: { allocations: true },
+    });
+    const allocId = rep.allocations[0].id;
+    const adapter = new MockHinkalAdapter();
+    adapter.privateSendBatch = async () => ({
+      depositTxHash: "0x" + "dd".repeat(32),
+      scheduleId: "sched-x02-keep-evidence",
+    });
+    setAdapter(adapter);
+
+    const created = await prisma.payout.create({
+      data: {
+        programId: prog.id,
+        reportIdsJson: JSON.stringify([rep.id]),
+        totalAmount: "200",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        mode: "PRIVATE_SEND_BATCH",
+        status: "CREATED",
+        dispatchState: "PENDING",
+        items: {
+          create: [{
+            allocationId: allocId,
+            activeKey: allocId,
+            legIndex: 0,
+            recipientAddress: RECIPIENT_1,
+            amount: "200",
+            status: "CREATED",
+          }],
+        },
+      },
+    });
+
+    const spy = vi.spyOn(prisma, "$transaction").mockRejectedValue(new Error("simulated neon db outage"));
+    try {
+      await expect(dispatchPayout(created.id, FINANCE)).rejects.toThrow(/sched-x02-keep-evidence/);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Payout must remain locked in ATTEMPTED/CREATED (NOT wiped to RECONCILING/UNKNOWN with null scheduleId)
+    const after = await prisma.payout.findUniqueOrThrow({ where: { id: created.id }, include: { items: true } });
+    expect(after.dispatchState).toBe("ATTEMPTED");
+    expect(after.status).toBe("CREATED");
+    expect(after.items[0].status).toBe("CREATED");
+  });
+
+  it("X-04: Mode A batch rejects identical (recipient, amount) legs and defense-in-depth skips bound sibling hash", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "X04 Identical",
+        slug: `x04-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "200" }),
+        allocatedBudget: "5000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const r1 = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "X04 leg 1",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-04 identical leg 1.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_1, amount: "200" }] },
+      },
+    });
+    const r2 = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "X04 leg 2",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-04 identical leg 2.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_1, amount: "200" }] },
+      },
+    });
+    setAdapter(new MockHinkalAdapter());
+    await expect(createPayout({ programId: prog.id, reportIds: [r1.id, r2.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE)).rejects.toThrow(/identical/);
   });
 });

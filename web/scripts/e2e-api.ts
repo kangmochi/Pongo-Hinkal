@@ -233,8 +233,10 @@ async function main() {
     api("POST", "/api/payouts", { programId: progC, reportIds: [c2], mode: "PRIVATE_SEND_BATCH" }, finS.token),
   ]);
   ok([ra.status, rb.status].sort().join(",") === "201,409", "two parallel payouts vs 1x budget → exactly one accepted, one 409", { a: ra.status, b: rb.status, ac: ra.json.code, bc: rb.json.code });
-  const progCDetail = await api("GET", `/api/programs/${progC}`);
-  ok(BigInt(progCDetail.json.program.budget.committed) === 200n * U, "committed budget never exceeds allocation after race", progCDetail.json.program.budget);
+  const progCDetail = await api("GET", `/api/programs/${progC}`, undefined, finS.token);
+  ok(BigInt(progCDetail.json.program.budget.committed) === 200n * U, "staff sees committed budget never exceeds allocation after race", progCDetail.json.program.budget);
+  const progCPub = await api("GET", `/api/programs/${progC}`);
+  ok(BigInt(progCPub.json.program.budget.committed) === 0n && progCPub.json.program.payouts.length === 0, "X-05: anonymous program view hides pending/unpublished payouts and commitments", progCPub.json.program);
 
   // ---------- F-05/F-07: all-failed batch frees the report and retry succeeds ----------
   const progF = await mkProgram("allfail", { LOW: "888" }, "888");
@@ -333,7 +335,7 @@ async function main() {
   // ---------- round 3: one batch payout links many reports (Report.payoutId not unique) + duplicate funding hash ----------
   const progM = await mkProgram("multibatch", { HIGH: (200n * U).toString() }, (400n * U).toString());
   const m1 = await mkReady(progM, otherS.token, { severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
-  const m2 = await mkReady(progM, otherS.token, { severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
+  const m2 = await mkReady(progM, userS.token, { severity: "HIGH", payoutMode: "PUBLIC_ROUTING", recipientAddress: user.address });
   const payM = await api("POST", "/api/payouts", { programId: progM, reportIds: [m1, m2], mode: "PRIVATE_SEND_BATCH" }, finS.token);
   ok(payM.status === 201 && payM.json.payout.items.length === 2, "single Mode A payout links two reports (multi-report batch)", payM.json);
   let mPoll: any;

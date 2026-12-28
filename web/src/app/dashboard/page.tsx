@@ -98,6 +98,7 @@ export default function DashboardPage() {
   const [completionTime, setCompletionTime] = useState("");
   const [lastPayout, setLastPayout] = useState<Payout | null>(null);
   const [liveMainnet, setLiveMainnet] = useState<boolean | null>(null);
+  const [supportedPayoutModes, setSupportedPayoutModes] = useState<string[]>(["PRIVATE_SEND_BATCH"]);
 
   const load = useCallback(async () => {
     try {
@@ -105,8 +106,22 @@ export default function DashboardPage() {
         apiCall<{ programs: Program[] }>("/api/programs"),
         apiCall<{ reports: Report[] }>("/api/reports"),
         apiCall<{ payouts: Payout[] }>("/api/payouts"),
-        apiCall<{ ok?: boolean; pongoMode?: string; hinkalAdapter?: string; chainId?: number; chainVerified?: boolean }>("/api/health").catch(
-          (): { ok?: boolean; pongoMode?: string; hinkalAdapter?: string; chainId?: number; chainVerified?: boolean } => ({ ok: false }),
+        apiCall<{
+          ok?: boolean;
+          pongoMode?: string;
+          hinkalAdapter?: string;
+          chainId?: number;
+          chainVerified?: boolean;
+          supportedPayoutModes?: string[];
+        }>("/api/health").catch(
+          (): {
+            ok?: boolean;
+            pongoMode?: string;
+            hinkalAdapter?: string;
+            chainId?: number;
+            chainVerified?: boolean;
+            supportedPayoutModes?: string[];
+          } => ({ ok: false }),
         ),
       ]);
       setPrograms(p.programs);
@@ -115,6 +130,10 @@ export default function DashboardPage() {
       setLiveMainnet(
         h.ok === true && h.pongoMode === "production" && h.hinkalAdapter === "sdk" && h.chainVerified === true && h.chainId === 56,
       );
+      if (Array.isArray(h.supportedPayoutModes) && h.supportedPayoutModes.length > 0) {
+        setSupportedPayoutModes(h.supportedPayoutModes);
+        if (!h.supportedPayoutModes.includes(payoutMode)) setPayoutMode(h.supportedPayoutModes[0]);
+      }
       setLoadErr(null);
     } catch (e) {
       setLoadErr((e as Error).message);
@@ -447,6 +466,7 @@ export default function DashboardPage() {
               selectedCount={selected.length}
               payoutMode={payoutMode}
               setPayoutMode={setPayoutMode}
+              supportedPayoutModes={supportedPayoutModes}
               completionTime={completionTime}
               setCompletionTime={setCompletionTime}
               executePayout={executePayout}
@@ -464,6 +484,7 @@ export default function DashboardPage() {
               selectedCount={selected.length}
               payoutMode={payoutMode}
               setPayoutMode={setPayoutMode}
+              supportedPayoutModes={supportedPayoutModes}
               completionTime={completionTime}
               setCompletionTime={setCompletionTime}
               executePayout={executePayout}
@@ -575,6 +596,7 @@ function PayoutExecutor(props: {
   selectedCount: number;
   payoutMode: string;
   setPayoutMode: (m: string) => void;
+  supportedPayoutModes: string[];
   completionTime: string;
   setCompletionTime: (v: string) => void;
   executePayout: () => void;
@@ -582,32 +604,42 @@ function PayoutExecutor(props: {
   lastPayout: Payout | null;
   poll: (id: string) => void;
 }) {
-  const { role, selectedCount, payoutMode, setPayoutMode, completionTime, setCompletionTime, executePayout, busy, lastPayout, poll } = props;
-  const canPay = role === "FINANCE";
+  const { role, selectedCount, payoutMode, setPayoutMode, supportedPayoutModes, completionTime, setCompletionTime, executePayout, busy, lastPayout, poll } = props;
+  const canPay = role === "FINANCE" && supportedPayoutModes.includes(payoutMode);
   return (
     <div className="glass glass-edge p-5">
       <div className="flex items-center justify-between mb-3">
         <h3 className="font-editorial text-xl text-[#f8f1ea]">Payout executor</h3>
-        <span className={`pill ${canPay ? "pill-ready" : "pill-low"}`}>{canPay ? "FINANCE" : "VIEW ONLY"}</span>
+        <span className={`pill ${canPay ? "pill-ready" : "pill-low"}`}>{role === "FINANCE" ? "FINANCE" : "VIEW ONLY"}</span>
       </div>
       <p className="text-[12.5px] font-light text-[#8294a8] leading-relaxed mb-3.5">
         Tick <b className="font-medium text-[#f8f1ea]">READY</b> reports in the table, pick a mode, then execute. Payouts are split by the report&apos;s reward allocations and require a FINANCE session.
       </p>
       <div className="grid gap-2">
-        {PAYOUT_MODES.map((m) => (
-          <button
-            key={m.id}
-            onClick={() => setPayoutMode(m.id)}
-            className={`text-left rounded-xl border px-3.5 py-2.5 transition-all cursor-pointer ${
-              payoutMode === m.id
-                ? "border-[#e66c27]/75 bg-[#e66c27]/[0.14]"
-                : "border-[#8294a8]/20 bg-[#060e24]/60 opacity-75 hover:opacity-100"
-            }`}
-          >
-            <p className="font-mono text-[10.5px] font-medium tracking-[0.06em] text-[#f8f1ea]">{m.label}</p>
-            <p className="text-[11.5px] font-light text-[#8294a8] leading-tight mt-0.5">{m.desc}</p>
-          </button>
-        ))}
+        {PAYOUT_MODES.map((m) => {
+          const enabled = supportedPayoutModes.includes(m.id);
+          return (
+            <button
+              key={m.id}
+              disabled={!enabled}
+              onClick={() => enabled && setPayoutMode(m.id)}
+              className={`text-left rounded-xl border px-3.5 py-2.5 transition-all ${
+                !enabled
+                  ? "border-[#8294a8]/12 bg-[#060e24]/30 opacity-40 cursor-not-allowed"
+                  : payoutMode === m.id
+                    ? "border-[#e66c27]/75 bg-[#e66c27]/[0.14] cursor-pointer"
+                    : "border-[#8294a8]/20 bg-[#060e24]/60 opacity-75 hover:opacity-100 cursor-pointer"
+              }`}
+            >
+              <p className="font-mono text-[10.5px] font-medium tracking-[0.06em] text-[#f8f1ea]">
+                {m.label} {!enabled && "· DISABLED"}
+              </p>
+              <p className="text-[11.5px] font-light text-[#8294a8] leading-tight mt-0.5">
+                {enabled ? m.desc : "Disabled in Mode A-only mainnet configuration"}
+              </p>
+            </button>
+          );
+        })}
       </div>
       <label className="block mt-3.5">
         <span className="klabel">txCompletionTime (optional)</span>

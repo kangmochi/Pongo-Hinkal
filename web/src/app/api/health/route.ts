@@ -17,6 +17,8 @@ export async function GET() {
         hinkalAdapter: adapter.kind,
         chainId: net.chainId,
         chainVerified: net.chainVerified,
+        supportedPayoutModes: adapter.supportedPayoutModes(),
+        supportedReportModes: adapter.supportedReportModes(),
         demoMode: isDemoEnabled(),
         commitSha: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
         time: new Date().toISOString(),
