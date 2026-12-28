@@ -566,6 +566,72 @@ describe("P-02 dispatch lease & concurrent poll regression (Mode A & Mode B)", (
     await expect(createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE)).rejects.toThrow(/no unpaid/);
   });
 
+  it("Mode A (P-02 incomplete schedule): 1 deposit_failed entry for 2 hashless items rejects resolution AND global retry guard reopens/blocks", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "Incomplete Schedule Mode A",
+        slug: `incomp-sched-a-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "800" }),
+        allocatedBudget: "5000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "Incomplete schedule bug",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for incomplete schedule (1 deposit_failed entry for 2 hashless items).",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: {
+          create: [
+            { role: "FINDER", recipientAddress: RECIPIENT_1, amount: "600" },
+            { role: "TRIAGER", recipientAddress: RECIPIENT_2, amount: "200" },
+          ],
+        },
+      },
+    });
+
+    const adapter = new MockHinkalAdapter();
+    // Incomplete schedule: ONLY 1 deposit_failed/null entry for 2 items!
+    adapter.getSendStatus = async (scheduleId: string) => ({
+      scheduleId,
+      chainId: 56,
+      transactions: [{ status: "deposit_failed", scheduledTime: new Date().toISOString(), txHash: null }],
+    });
+    setAdapter(adapter);
+
+    const created = await createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE);
+    const polled = await pollPayout(created.id, FINANCE);
+    const itemA = polled.items.find((i: any) => i.recipientAddress === RECIPIENT_1)!;
+    const itemB = polled.items.find((i: any) => i.recipientAddress === RECIPIENT_2)!;
+    expect(itemA.status).toBe("UNKNOWN");
+    expect(itemB.status).toBe("UNKNOWN");
+
+    // 1) resolvePayoutItem MUST reject incomplete schedule immediately for BOTH A and B!
+    await expect(
+      resolvePayoutItem(created.id, { itemId: itemA.id, outcome: "FAILED", reason: "attempt incomplete schedule resolve A" }, FINANCE),
+    ).rejects.toThrow(/incomplete schedule/);
+    await expect(
+      resolvePayoutItem(created.id, { itemId: itemB.id, outcome: "FAILED", reason: "attempt incomplete schedule resolve B" }, FINANCE),
+    ).rejects.toThrow(/incomplete schedule/);
+
+    // 2) Direct global retry guard test: even if items were somehow manually marked FAILED in DB,
+    //    createPayout() MUST reopen them to UNKNOWN and block replacement payout!
+    await prisma.payoutItem.updateMany({ where: { payoutId: created.id }, data: { status: "FAILED", activeKey: null } });
+    await expect(createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE)).rejects.toThrow(/reopened|RETRY_BLOCKED/);
+    const afterGuard = await prisma.payout.findUniqueOrThrow({ where: { id: created.id }, include: { items: true } });
+    expect(afterGuard.status).toBe("RECONCILING");
+    expect(afterGuard.items.every((i) => i.status === "UNKNOWN" && i.activeKey === i.allocationId)).toBe(true);
+  });
+
   it("P-03 residual: auditVerify reports adapter=sdk, readOk=false, chainVerified=false when SDK-kind read fails", async () => {
     const fakeSdk = Object.assign(new MockHinkalAdapter(), {
       kind: "sdk" as const,

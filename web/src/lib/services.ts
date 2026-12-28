@@ -484,49 +484,69 @@ function isRetryableTxError(e: unknown): boolean {
  */
 /**
  * P-02: Verify without trusting array position that a hashless Mode A item's leg is genuinely
- * terminal `deposit_failed` (withdrawal never attempted).
- * Requirements:
- *  1) Every schedule entry NOT already bound to a sibling item in this payout MUST be
- *     `status === "deposit_failed"` with `txHash === null` (zero `pending`/`processing`/
- *     `waiting_for_relayer`/`sent_on_chain`/`failed`/unmatched `completed` entries may exist).
- *  2) The number of unclaimed `deposit_failed` entries must equal the number of hashless
- *     non-terminal items (or exceed 0 with zero ambiguous entries).
- *  3) No hashed entry anywhere in the schedule matches this item's recipient/token/amount.
+ * terminal `deposit_failed` (withdrawal never attempted), with strict schedule completeness and
+ * exact 1:1 cardinality:
+ *  1) `st.transactions.length === totalPayoutItems` (schedule MUST be complete — incomplete
+ *     schedules fail closed immediately).
+ *  2) Every schedule entry NOT already bound to a sibling item in this payout MUST be
+ *     `status === "deposit_failed"` with `txHash === null` (zero ambiguous entries).
+ *  3) `claimedBySiblings === expectedBoundItems` AND `unclaimedDepositFailed === expectedHashlessItems`
+ *     (exact 1:1 bijection — one terminal entry can NEVER authenticate two hashless items!).
+ *  4) No hashed entry anywhere in the schedule matches this item's recipient/token/amount.
  */
 async function verifyUnattemptedModeADepositFailed(
   adapter: ReturnType<typeof getAdapter>,
   scheduleId: string,
   targetItem: { id: string; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null },
-  siblingBoundHashes: Set<string>,
+  allPayoutItems: { id: string; txHash: string | null }[],
   ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number; mode: SettlementMode; allowedRelayers?: Set<string> | null },
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const st = await adapter.getSendStatus(scheduleId);
-  if (!st.transactions.length) return { ok: false, reason: "schedule returned no transactions" };
+  const totalPayoutItems = allPayoutItems.length;
+  if (totalPayoutItems < 1 || st.transactions.length !== totalPayoutItems) {
+    return {
+      ok: false,
+      reason: `incomplete schedule: expected ${totalPayoutItems} entries, got ${st.transactions.length}`,
+    };
+  }
+  const siblingBoundHashes = new Set(allPayoutItems.filter((i) => i.id !== targetItem.id && i.txHash).map((i) => i.txHash!.toLowerCase()));
+  const expectedHashlessItems = allPayoutItems.filter((i) => !i.txHash).length;
+  const matchedSiblingHashes = new Set<string>();
   let unclaimedDepositFailed = 0;
+
   for (const entry of st.transactions) {
     if (entry.txHash) {
       const r = await adapter.getTransactionReceipt(entry.txHash);
       if (receiptMatchesModeAItem(targetItem, r, ctx)) {
         return { ok: false, reason: "a schedule transaction settled this recipient; cannot mark FAILED" };
       }
-      if (siblingBoundHashes.has(entry.txHash.toLowerCase())) {
-        continue; // already accounted for by a sibling leg
+      const h = entry.txHash.toLowerCase();
+      if (siblingBoundHashes.has(h) && !matchedSiblingHashes.has(h)) {
+        matchedSiblingHashes.add(h);
+        continue; // uniquely accounted for by a bound sibling leg
       }
-      return { ok: false, reason: `unclaimed hashed schedule entry (${entry.status}) prevents proving unattempted deposit_failed` };
+      return { ok: false, reason: `unclaimed or duplicate hashed schedule entry (${entry.status}) prevents proving unattempted deposit_failed` };
     }
     if (entry.status === "deposit_failed") {
       unclaimedDepositFailed += 1;
       continue;
     }
-    // Any unclaimed hashless entry that is NOT deposit_failed (e.g., pending / processing / failed)
-    // makes leg ownership ambiguous without an immutable leg ID -> fail closed!
     return {
       ok: false,
       reason: `unclaimed schedule entry is ${entry.status} (not deposit_failed); cannot prove target leg was never attempted`,
     };
   }
-  if (unclaimedDepositFailed < 1) {
-    return { ok: false, reason: "no unclaimed hashless deposit_failed entry exists in schedule" };
+  if (matchedSiblingHashes.size !== siblingBoundHashes.size) {
+    return {
+      ok: false,
+      reason: `schedule missing ${siblingBoundHashes.size - matchedSiblingHashes.size} bound sibling hash(es); cannot verify completeness`,
+    };
+  }
+  if (unclaimedDepositFailed !== expectedHashlessItems || unclaimedDepositFailed < 1) {
+    return {
+      ok: false,
+      reason: `deposit_failed count (${unclaimedDepositFailed}) does not match hashless payout item count (${expectedHashlessItems})`,
+    };
   }
   return { ok: true };
 }
@@ -590,12 +610,11 @@ export async function createPayout(
               if (fi.payout.mode !== "PRIVATE_SEND_BATCH" || !fi.payout.scheduleId) {
                 throw conflict("RETRY_UNVERIFIED", "a FAILED item in this program has no bound tx hash; retry is blocked");
               }
-              const siblings = await tx.payoutItem.findMany({
-                where: { payoutId: fi.payoutId, id: { not: fi.id }, txHash: { not: null } },
-                select: { txHash: true },
+              const allItems = await tx.payoutItem.findMany({
+                where: { payoutId: fi.payoutId },
+                select: { id: true, txHash: true },
               });
-              const siblingHashes = new Set(siblings.map((s) => s.txHash!.toLowerCase()));
-              const check = await verifyUnattemptedModeADepositFailed(adapterForRecheck, fi.payout.scheduleId, fi, siblingHashes, recheckCtx);
+              const check = await verifyUnattemptedModeADepositFailed(adapterForRecheck, fi.payout.scheduleId, fi, allItems, recheckCtx);
               if (!check.ok) {
                 anyReopened = true;
                 await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
@@ -1201,8 +1220,7 @@ export async function resolvePayoutItem(
     }
 
     const verifyUnattemptedDepositFailed = async () => {
-      const siblingHashes = new Set(payout.items.filter((i) => i.id !== item.id && i.txHash).map((i) => i.txHash!.toLowerCase()));
-      const check = await verifyUnattemptedModeADepositFailed(adapter, payout.scheduleId!, item, siblingHashes, ctx);
+      const check = await verifyUnattemptedModeADepositFailed(adapter, payout.scheduleId!, item, payout.items, ctx);
       if (!check.ok) {
         throw conflict("UNPROVEN_NON_SETTLEMENT", check.reason);
       }
