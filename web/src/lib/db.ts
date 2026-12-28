@@ -1,8 +1,8 @@
 import { PrismaClient } from "@prisma/client";
-import { isProductionMode } from "./env";
+import { assertDurableDatabaseUrl, isProductionMode } from "./env";
 
 /**
- * Production (Vercel/serverless) MUST use a durable external database (PostgreSQL).
+ * Production (Vercel/serverless) or SDK mode MUST use a durable external database (PostgreSQL).
  * There is no /tmp SQLite fallback anymore: a missing or file: DATABASE_URL fails fast
  * instead of silently running on per-instance ephemeral storage.
  */
@@ -10,11 +10,9 @@ function resolveDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required (see .env.example)");
   const isVercel = !!process.env.VERCEL;
-  if (isVercel && url.startsWith("file:")) {
-    throw new Error("Vercel deployments require a durable external DATABASE_URL (PostgreSQL); file: SQLite is not supported");
-  }
-  if (isProductionMode() && url.startsWith("file:")) {
-    throw new Error("Production requires a durable external DATABASE_URL (PostgreSQL); file: SQLite is refused");
+  const isSdk = process.env.HINKAL_ADAPTER === "sdk";
+  if (isVercel || isProductionMode() || isSdk) {
+    return assertDurableDatabaseUrl(url);
   }
   return url;
 }

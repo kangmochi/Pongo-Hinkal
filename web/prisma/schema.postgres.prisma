@@ -75,8 +75,10 @@ model Payout {
   txHash            String?
   status            String   @default("CREATED")
   // durable dispatch state: PENDING (intent stored) -> ATTEMPTED (adapter call started) -> DISPATCHED (hash stored)
-  dispatchState     String   @default("PENDING")
-  createdAt         DateTime @default(now())
+  dispatchState      String    @default("PENDING")
+  dispatchAttemptId  String?
+  dispatchLeaseUntil DateTime?
+  createdAt          DateTime  @default(now())
   updatedAt         DateTime @updatedAt
   items             PayoutItem[]
 }

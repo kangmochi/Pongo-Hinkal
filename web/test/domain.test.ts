@@ -9,6 +9,10 @@ import { AppError } from "../src/lib/errors";
 import { parseUnitsStrict, UINT256_MAX } from "../src/lib/money";
 import { evaluateFundingEvidence, evaluateSettlementReceipt, HINKAL_BSC_ADDRESSES, NATIVE_TOKEN } from "../src/lib/funding";
 import { classifyAudit, parseConfirmationsRequired } from "../src/lib/services";
+import { parseHinkalAdapter, parsePongoMode, assertProductionChainId, assertDurableDatabaseUrl } from "../src/lib/env";
+import { getAdapter, setAdapter } from "../src/lib/hinkal";
+import { SdkHinkalAdapter } from "../src/lib/hinkal/sdk";
+import { publicReport } from "../src/lib/dto";
 import { verifyApprovalChain, verifyAnchor } from "../src/lib/approval";
 import { enforceRateLimit } from "../src/lib/ratelimit";
 import { loginMessage } from "../src/lib/auth";
@@ -312,42 +316,181 @@ describe("funding evidence (round 3)", () => {
   });
 });
 
-describe("settlement receipt verification (round 3)", () => {
+describe("settlement receipt verification (round 3 + P-01 mode-specific)", () => {
   const assetAddr = DEFAULT_TOKEN;
   const treasury = "0x1111111111111111111111111111111111111111";
+  const relayer = "0x9999999999999999999999999999999999999999";
   const recipient = "0x2222222222222222222222222222222222222222";
   const hinkal = Array.from(HINKAL_BSC_ADDRESSES)[0];
-  const ctx = { tokenAddress: assetAddr, treasuryAddress: treasury, requiredConfirmations: 2, chainId: 56 };
+  const baseCtx = { tokenAddress: assetAddr, treasuryAddress: treasury, requiredConfirmations: 2, chainId: 56 };
   const item = { recipientAddress: recipient, amount: "500", recipientInfoRaw: null };
-  const receipt = { found: true, success: true, confirmations: 3, chainId: 56, from: treasury, to: hinkal, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "500", logIndex: 0 }] };
-  it("accepts a matching transfer to the intended recipient with enough confirmations", () => {
-    expect(evaluateSettlementReceipt(item, receipt, ctx).ok).toBe(true);
+  const receipt = {
+    found: true,
+    success: true,
+    confirmations: 3,
+    chainId: 56,
+    from: relayer,
+    to: hinkal,
+    transfers: [{ token: assetAddr, from: hinkal, to: recipient, amount: "500", logIndex: 0 }],
+    logEmitters: [hinkal],
+    hinkalLogIndex: 0,
+  };
+  it("Mode A accepts relayer-submitted withdrawal from Hinkal and allows bounded relayer fee haircut", () => {
+    const ctxA = { ...baseCtx, mode: "PRIVATE_SEND_BATCH" as const };
+    expect(evaluateSettlementReceipt(item, receipt, ctxA).ok).toBe(true);
+    // 0.4% relayer fee deducted (498 of 500) -> accepted within 5% tolerance
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], amount: "498" }] }, ctxA).ok).toBe(true);
+    // Above gross amount (501 > 500) or excessive haircut (400 < 475) -> rejected
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], amount: "501" }] }, ctxA).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], amount: "400" }] }, ctxA).ok).toBe(false);
+    // Plain EOA transfer that never touched canonical Hinkal contracts -> rejected
+    expect(
+      evaluateSettlementReceipt(
+        item,
+        { ...receipt, to: assetAddr, logEmitters: [assetAddr], transfers: [{ token: assetAddr, from: relayer, to: recipient, amount: "500", logIndex: 0 }] },
+        ctxA,
+      ).ok,
+    ).toBe(false);
   });
-  it("rejects wrong recipient, wrong token, wrong amount, low confirmations, reverted, missing, wrong sender", () => {
-    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], to: hinkal }] }, ctx).ok).toBe(false);
-    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], token: NATIVE_TOKEN }] }, ctx).ok).toBe(false);
-    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], amount: "501" }] }, ctx).ok).toBe(false);
-    expect(evaluateSettlementReceipt(item, { ...receipt, confirmations: 1 }, ctx).ok).toBe(false);
-    expect(evaluateSettlementReceipt(item, { ...receipt, success: false }, ctx).ok).toBe(false);
-    const nf = evaluateSettlementReceipt(item, { ...receipt, found: false }, ctx);
+  it("rejects wrong recipient, wrong token, low confirmations, reverted, missing, missing sender", () => {
+    const ctxA = { ...baseCtx, mode: "PRIVATE_SEND_BATCH" as const };
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], to: hinkal }] }, ctxA).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, transfers: [{ ...receipt.transfers[0], token: NATIVE_TOKEN }] }, ctxA).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, confirmations: 1 }, ctxA).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, success: false }, ctxA).ok).toBe(false);
+    const nf = evaluateSettlementReceipt(item, { ...receipt, found: false }, ctxA);
     expect(nf.ok).toBe(false);
     expect(nf.verdict).toBe("NOT_FOUND");
-    expect(evaluateSettlementReceipt(item, { ...receipt, success: false }, ctx).verdict).toBe("REVERTED");
-    expect(evaluateSettlementReceipt(item, { ...receipt, from: null }, ctx).verdict).toBe("MISMATCH");
-    expect(evaluateSettlementReceipt(item, { ...receipt, from: "0x3333333333333333333333333333333333333333" }, ctx).ok).toBe(false);
+    expect(evaluateSettlementReceipt(item, { ...receipt, success: false }, ctxA).verdict).toBe("REVERTED");
+    expect(evaluateSettlementReceipt(item, { ...receipt, from: null }, ctxA).verdict).toBe("MISMATCH");
   });
-  it("shielded leg requires a matching transfer into a Hinkal contract", () => {
+  it("Mode B2 (DEPOSIT_FOR_OTHER) requires treasury sender + exact transfer into Hinkal", () => {
+    const ctxB2 = { ...baseCtx, mode: "DEPOSIT_FOR_OTHER" as const };
     const shielded = { recipientAddress: null, amount: "777", recipientInfoRaw: INFO };
-    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: assetAddr, from: treasury, to: hinkal, amount: "777", logIndex: 0 }] }, ctx).ok).toBe(true);
-    expect(evaluateSettlementReceipt(shielded, { ...receipt, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "777", logIndex: 0 }] }, ctx).ok).toBe(false);
+    const b2Receipt = { ...receipt, from: treasury, transfers: [{ token: assetAddr, from: treasury, to: hinkal, amount: "777", logIndex: 0 }] };
+    expect(evaluateSettlementReceipt(shielded, b2Receipt, ctxB2).ok).toBe(true);
+    expect(evaluateSettlementReceipt(shielded, { ...b2Receipt, from: relayer }, ctxB2).ok).toBe(false);
+    expect(evaluateSettlementReceipt(shielded, { ...b2Receipt, transfers: [{ token: assetAddr, from: treasury, to: recipient, amount: "777", logIndex: 0 }] }, ctxB2).ok).toBe(false);
+  });
+  it("Mode B1 (PRIVATE_TRANSFER) verifies canonical Hinkal commitment log without requiring public ERC-20 Transfer", () => {
+    const ctxB1 = { ...baseCtx, mode: "PRIVATE_TRANSFER" as const };
+    const shielded = { recipientAddress: null, amount: "777", recipientInfoRaw: INFO };
+    const b1Receipt = { found: true, success: true, confirmations: 3, chainId: 56, from: relayer, to: hinkal, transfers: [], logEmitters: [hinkal], hinkalLogIndex: 4 };
+    const okRes = evaluateSettlementReceipt(shielded, b1Receipt, ctxB1);
+    expect(okRes.ok).toBe(true);
+    expect(okRes.logIndex).toBe(4);
+    // Rejects non-Hinkal tx or missing Hinkal log index
+    expect(evaluateSettlementReceipt(shielded, { ...b1Receipt, to: recipient, logEmitters: [recipient], hinkalLogIndex: null }, ctxB1).ok).toBe(false);
   });
 });
 
-describe("config parsing (round 4)", () => {
+describe("config & SDK fail-closed guards (round 4 + P-03)", () => {
   it("CONFIRMATIONS_REQUIRED invalid values fail closed instead of NaN", () => {
     expect(parseConfirmationsRequired(undefined)).toBe(2);
     expect(parseConfirmationsRequired("3")).toBe(3);
     for (const bad of ["NaN", "0", "-1", "1.5", "abc", "999"]) expect(() => parseConfirmationsRequired(bad), bad).toThrow();
+  });
+  it("parseHinkalAdapter rejects typos/unknown values and unset/mock in production", () => {
+    const prevMode = process.env.PONGO_MODE;
+    const prevAdapter = process.env.HINKAL_ADAPTER;
+    try {
+      delete process.env.HINKAL_ADAPTER;
+      process.env.PONGO_MODE = "demo";
+      expect(parseHinkalAdapter(undefined)).toBe("mock");
+      expect(parseHinkalAdapter("mock")).toBe("mock");
+      expect(parseHinkalAdapter("sdk")).toBe("sdk");
+      for (const bad of ["SDK", "Mock", "real", "hinkal"]) expect(() => parseHinkalAdapter(bad), bad).toThrow();
+      process.env.PONGO_MODE = "production";
+      expect(() => parseHinkalAdapter(undefined)).toThrow();
+      expect(() => parseHinkalAdapter("mock")).toThrow();
+      expect(parseHinkalAdapter("sdk")).toBe("sdk");
+      expect(parsePongoMode("production")).toBe("production");
+      expect(() => assertProductionChainId("97")).toThrow();
+      expect(assertProductionChainId("56")).toBe(56);
+      expect(() => assertDurableDatabaseUrl("file:./dev.db")).toThrow();
+      expect(assertDurableDatabaseUrl("postgresql://user:pass@host/db")).toContain("postgresql://");
+    } finally {
+      if (prevMode === undefined) delete process.env.PONGO_MODE;
+      else process.env.PONGO_MODE = prevMode;
+      if (prevAdapter === undefined) delete process.env.HINKAL_ADAPTER;
+      else process.env.HINKAL_ADAPTER = prevAdapter;
+    }
+  });
+  it("getAdapter revalidates cached adapter kind and SdkHinkalAdapter independently enforces production + chain 56", () => {
+    const snap = {
+      PONGO_MODE: process.env.PONGO_MODE,
+      HINKAL_ADAPTER: process.env.HINKAL_ADAPTER,
+      CHAIN_ID: process.env.CHAIN_ID,
+      DATABASE_URL: process.env.DATABASE_URL,
+      TREASURY_PRIVATE_KEY: process.env.TREASURY_PRIVATE_KEY,
+      BNB_RPC_URL: process.env.BNB_RPC_URL,
+    };
+    try {
+      setAdapter(null);
+      process.env.PONGO_MODE = "demo";
+      process.env.HINKAL_ADAPTER = "mock";
+      expect(getAdapter().kind).toBe("mock");
+      // Switching to sdk without PONGO_MODE=production must throw even with warm mock cache
+      process.env.HINKAL_ADAPTER = "sdk";
+      expect(() => getAdapter()).toThrow();
+      // Direct SdkHinkalAdapter construction refuses non-production mode
+      expect(() => new SdkHinkalAdapter()).toThrow();
+      // Direct SdkHinkalAdapter construction refuses wrong chain or SQLite even in production
+      process.env.PONGO_MODE = "production";
+      process.env.CHAIN_ID = "97";
+      process.env.DATABASE_URL = "file:./dev.db";
+      process.env.TREASURY_PRIVATE_KEY = "0x" + "11".repeat(32);
+      process.env.BNB_RPC_URL = "https://bsc-dataseed.bnbchain.org";
+      expect(() => new SdkHinkalAdapter()).toThrow();
+      // Injected mock cannot survive when HINKAL_ADAPTER=sdk in production
+      setAdapter(new MockHinkalAdapter());
+      process.env.CHAIN_ID = "56";
+      process.env.DATABASE_URL = "postgresql://u:p@host/db";
+      expect(() => getAdapter()).toThrow();
+    } finally {
+      setAdapter(null);
+      for (const [k, v] of Object.entries(snap)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+});
+
+describe("publicReport default-deny privacy (P-04)", () => {
+  const base = {
+    id: "rep1",
+    programId: "p1",
+    title: "Critical reentrancy in vault withdraw()",
+    severity: "CRITICAL",
+    payoutMode: "PUBLIC_ROUTING",
+    pocSummary: "secret exploit steps",
+    reporterAddress: "0x1111111111111111111111111111111111111111",
+    recipientAddress: "0x2222222222222222222222222222222222222222",
+    recipientInfoRaw: null,
+    releaseAt: null,
+    payoutId: null,
+    createdAt: NOW,
+  };
+  it("hides title, severity, payoutMode, and createdAt for every pre-settlement status", () => {
+    for (const status of ["SUBMITTED", "TRIAGING", "EMBARGOED", "READY", "REJECTED"]) {
+      const pub = publicReport({ ...base, status }) as Record<string, unknown>;
+      expect(pub.confidential, status).toBe(true);
+      expect(pub.title, status).toBeUndefined();
+      expect(pub.severity, status).toBeUndefined();
+      expect(pub.payoutMode, status).toBeUndefined();
+      expect(pub.createdAt, status).toBeUndefined();
+      expect(pub.pocSummary, status).toBeUndefined();
+      expect(pub.recipientAddress, status).toBeUndefined();
+      if (status === "EMBARGOED") expect(pub.embargoed).toBe(true);
+    }
+  });
+  it("exposes public title and severity only once PAID (still omitting PoC and recipients)", () => {
+    const pub = publicReport({ ...base, status: "PAID", payoutId: "pay1" }) as Record<string, unknown>;
+    expect(pub.title).toBe(base.title);
+    expect(pub.severity).toBe("CRITICAL");
+    expect(pub.pocSummary).toBeUndefined();
+    expect(pub.recipientAddress).toBeUndefined();
   });
 });
 

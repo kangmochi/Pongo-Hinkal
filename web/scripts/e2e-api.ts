@@ -136,13 +136,15 @@ async function main() {
   ok(emb.status === 200 && emb.json.report.status === "EMBARGOED", "SECURITY_LEAD sets final severity + EMBARGO", emb.json);
   const pubEmb = await api("GET", `/api/reports/${rHigh.id}`);
   ok(pubEmb.json.report.embargoed === true && pubEmb.json.report.title === undefined && pubEmb.json.report.pocSummary === undefined, "anonymous GET of embargoed report reveals only id/status", pubEmb.json);
+  const pubSubmitted = await api("GET", `/api/reports/${rB.id}`);
+  ok(pubSubmitted.json.report.confidential === true && pubSubmitted.json.report.title === undefined && pubSubmitted.json.report.severity === undefined, "P-04: anonymous GET of SUBMITTED report hides title and severity", pubSubmitted.json);
   const progPub = await api("GET", `/api/programs/${programId}`);
   const embRow = progPub.json.program.reports.find((r: any) => r.id === rHigh.id);
   ok(embRow && embRow.title === undefined && embRow.pocSummary === undefined, "public program page data hides embargoed report metadata", embRow);
   ok(progPub.json.program.payouts.every((p: any) => p.recipientsJson === undefined && p.scheduleId === undefined), "public program payouts omit recipientsJson/scheduleId");
   ok(embRow && embRow.embargo === undefined && embRow.releaseAt === undefined && embRow.createdAt === undefined, "embargoed report in public program payload has no releaseAt/embargo metadata", embRow);
-  const visReports = progPub.json.program.reports.filter((r: any) => r.status !== "EMBARGOED").length;
-  ok(progPub.json.program.reportCount === visReports, "public reportCount excludes embargoed reports", { count: progPub.json.program.reportCount, visReports });
+  const visReports = progPub.json.program.reports.filter((r: any) => r.status === "PAID").length;
+  ok(progPub.json.program.reportCount === visReports, "P-04: public reportCount counts only settled/published (PAID) reports", { count: progPub.json.program.reportCount, visReports });
   ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "RELEASE" }, leadS.token)).json.code === "EMBARGO_NOT_OVER", "RELEASE before releaseAt → 409");
   await sleep(1700);
   ok((await api("PATCH", `/api/reports/${rHigh.id}/triage`, { action: "RELEASE" }, leadS.token)).json.report.status === "READY", "RELEASE after releaseAt → READY");

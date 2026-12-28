@@ -26,6 +26,8 @@ export type ReceiptStatus = {
   from: string | null;
   to: string | null;
   transfers: TransferLog[];
+  logEmitters?: string[];
+  hinkalLogIndex?: number | null;
 };
 
 export type FundingRequest = { from: string; token: string; minAmount: string };

@@ -53,10 +53,21 @@ type ReportLike = {
   createdAt: Date;
 };
 
-/** Minimal public view. Embargoed reports reveal nothing beyond id + status. */
+/** Only explicitly settled/published reports expose title & severity publicly (P-04 default-deny). */
+export function isPublicReportPublished(status: string): boolean {
+  return status === "PAID";
+}
+
+/** Minimal public view (default-deny). Pre-settlement reports reveal nothing beyond id + status. */
 export function publicReport(r: ReportLike) {
-  if (r.status === "EMBARGOED") {
-    return { id: r.id, programId: r.programId, status: r.status, embargoed: true };
+  if (!isPublicReportPublished(r.status)) {
+    return {
+      id: r.id,
+      programId: r.programId,
+      status: r.status,
+      confidential: true,
+      ...(r.status === "EMBARGOED" ? { embargoed: true } : {}),
+    };
   }
   return {
     id: r.id,

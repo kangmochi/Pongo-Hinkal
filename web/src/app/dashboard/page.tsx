@@ -42,6 +42,7 @@ type Report = {
   payoutId?: string | null;
   createdAt?: string;
   embargoed?: boolean;
+  confidential?: boolean;
   embargo?: { payable: boolean; msRemaining: number; releaseAt: string | null };
   allocations?: Allocation[];
   approvalLogs?: { id: string; actorRole: string; actorAddress: string | null; action: string; timestamp: string; hash?: string }[];
@@ -62,13 +63,6 @@ type Payout = {
   items?: PayoutItem[];
   tracker?: { status: string; items: unknown[] };
 };
-
-const LEADERBOARD = [
-  { rank: 1, handle: "@hex_geist", amount: "$34k" },
-  { rank: 2, handle: "@null_pointer", amount: "$28k" },
-  { rank: 3, handle: "@you_", amount: "$18,900" },
-  { rank: 4, handle: "@buffer_overflow", amount: "$15k" },
-];
 
 const SEVERITY_FILTERS = ["ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
 const PAYOUT_MODES = [
@@ -103,18 +97,20 @@ export default function DashboardPage() {
   const [payoutMode, setPayoutMode] = useState("PRIVATE_SEND_BATCH");
   const [completionTime, setCompletionTime] = useState("");
   const [lastPayout, setLastPayout] = useState<Payout | null>(null);
-  const [revealed, setRevealed] = useState(false);
+  const [adapterKind, setAdapterKind] = useState<"sdk" | "mock" | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [p, r, pay] = await Promise.all([
+      const [p, r, pay, h] = await Promise.all([
         apiCall<{ programs: Program[] }>("/api/programs"),
         apiCall<{ reports: Report[] }>("/api/reports"),
         apiCall<{ payouts: Payout[] }>("/api/payouts"),
+        apiCall<{ hinkalAdapter?: "sdk" | "mock" }>("/api/health").catch(() => ({ hinkalAdapter: undefined })),
       ]);
       setPrograms(p.programs);
       setReports(r.reports);
       setPayouts(pay.payouts);
+      if (h.hinkalAdapter) setAdapterKind(h.hinkalAdapter);
       setLoadErr(null);
     } catch (e) {
       setLoadErr((e as Error).message);
@@ -267,7 +263,7 @@ export default function DashboardPage() {
       {!staff && (
         <div className="mt-5 rounded-2xl border border-dashed border-[#ebae7e]/40 bg-[#ebae7e]/[0.06] px-5 py-3.5 text-[13.5px] font-light text-[#ebae7e]">
           <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] mr-2">[ PUBLIC VIEW ]</span>
-          Report titles, PoC text, recipients and splits are hidden.{" "}
+          Pre-settlement report titles, severities, PoC text, recipients and splits are hidden.{" "}
           {session ? `Your role (${session.role}) cannot triage or pay out.` : "Sign in as SECURITY_LEAD or FINANCE to see and act on reports."}
         </div>
       )}
@@ -276,30 +272,26 @@ export default function DashboardPage() {
       <section className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
         <div className="glass p-5">
           <div className="flex items-start justify-between">
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Private balance</p>
-            <span className="h-2 w-2 rounded-full bg-[#6ee7b7] shadow-[0_0_8px_#6ee7b7]" />
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Treasury signer</p>
+            <span
+              className={`h-2 w-2 rounded-full ${
+                adapterKind === "sdk" ? "bg-[#6ee7b7] shadow-[0_0_8px_#6ee7b7]" : "bg-[#ebae7e] shadow-[0_0_8px_#ebae7e]"
+              }`}
+            />
           </div>
-          <div className="mt-3 flex items-center gap-2.5">
-            {revealed ? (
-              <p className="font-editorial text-2xl leading-none text-[#f8f1ea]">
-                0.00 <span className="font-mono text-xs text-[#8294a8]">USDT</span>
-              </p>
-            ) : (
-              <span className="redacted font-mono text-xl leading-none">000.00</span>
-            )}
-            <button className="kbtn kbtn-sm" onClick={() => setRevealed((v) => !v)}>
-              {revealed ? "HIDE" : "REVEAL"}
-            </button>
-          </div>
-          <p className="font-mono text-[10px] text-[#8294a8] mt-3">
-            HINKAL SHIELDED · <span className="pill pill-ready">BSC 56</span>
+          <p className="font-editorial text-[26px] mt-3 leading-none text-[#f8f1ea]">
+            {adapterKind === "sdk" ? "Mainnet live" : adapterKind === null ? "Checking…" : "Signer standby"}
           </p>
-          <button
-            className="kbtn kbtn-peach kbtn-sm mt-3"
-            onClick={() => toast("info", "Shielded top-up executes on BNB Smart Chain mainnet via your Hinkal treasury signer.")}
-          >
-            + SHIELD / TOP-UP
-          </button>
+          <p className="font-mono text-[10px] text-[#8294a8] mt-3">
+            {adapterKind === "sdk" ? (
+              <>HINKAL SDK · <span className="pill pill-ready">BSC 56</span></>
+            ) : (
+              <>SHIELDED BALANCE · <span className="pill pill-triaging">PREVIEW</span></>
+            )}
+          </p>
+          <Link href="/audit" className="kbtn kbtn-peach kbtn-sm mt-3">
+            VERIFY VIEWING KEY →
+          </Link>
         </div>
 
         <div className="glass p-5">
@@ -413,8 +405,10 @@ export default function DashboardPage() {
                             {r.createdAt && <p className="text-[10px] text-[#8294a8]">{timeAgo(r.createdAt)}</p>}
                           </td>
                           <td className="max-w-[240px]">
-                            {r.embargoed || !r.title ? (
-                              <p className="font-mono text-[11px] text-[#ebae7e]/80 italic">Embargoed - hidden until release</p>
+                            {r.embargoed ? (
+                              <p className="font-mono text-[11px] text-[#ebae7e]/80 italic">Embargoed — hidden until release</p>
+                            ) : r.confidential || !r.title ? (
+                              <p className="font-mono text-[11px] text-[#8294a8] italic">Confidential — hidden until settled</p>
                             ) : (
                               <>
                                 <p className="font-medium text-[#f8f1ea] truncate" title={r.title}>{r.title}</p>
@@ -506,21 +500,32 @@ export default function DashboardPage() {
 
           <div className="glass p-5">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-editorial text-xl text-[#f8f1ea]">Top researchers</h3>
-              <span className="pill pill-low">SEASON 1</span>
+              <h3 className="font-editorial text-xl text-[#f8f1ea]">Settled by program</h3>
+              <span className="pill pill-low">LIVE DB</span>
             </div>
-            <ul className="space-y-2">
-              {LEADERBOARD.map((l) => (
-                <li key={l.rank} className="flex items-center justify-between gap-2 border-b border-[#8294a8]/12 pb-1.5 last:border-b-0">
-                  <span className="font-mono text-[12px] text-[#f8f1ea]/85">
-                    <span className="text-[#ebae7e]">#{l.rank}</span> {l.handle}
-                  </span>
-                  <span className="font-mono text-[12px] font-medium text-[#6ee7b7]">{l.amount}</span>
-                </li>
-              ))}
-            </ul>
+            {programs.length === 0 ? (
+              <p className="text-sm font-light text-[#8294a8]">No programs registered yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {programs.slice(0, 5).map((pr) => {
+                  const settledWei = payouts
+                    .filter((p) => p.programId === pr.id && p.status === "COMPLETED")
+                    .reduce((acc, p) => acc + BigInt(p.totalAmount), 0n);
+                  return (
+                    <li key={pr.id} className="flex items-center justify-between gap-2 border-b border-[#8294a8]/12 pb-1.5 last:border-b-0">
+                      <Link href={`/programs/${pr.id}`} className="font-mono text-[12px] text-[#f8f1ea]/85 hover:text-[#ebae7e] truncate">
+                        {pr.name}
+                      </Link>
+                      <span className="font-mono text-[12px] font-medium text-[#6ee7b7] shrink-0">
+                        {fmtUnits(settledWei.toString(), 18, 2)} USDT
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             <p className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#8294a8]/70 mt-2.5">
-              season 1 verified white-hat payouts · bnb 56
+              live totals from completed payouts · bnb 56
             </p>
           </div>
         </aside>

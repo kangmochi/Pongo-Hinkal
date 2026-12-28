@@ -42,6 +42,7 @@ type PublicReportRow = {
   payoutMode?: string;
   createdAt?: string;
   embargoed?: boolean;
+  confidential?: boolean;
 };
 
 export default async function ProgramPage({ params }: { params: Promise<{ id: string }> }) {
@@ -197,7 +198,9 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
                       <td className="font-mono text-[11px] text-[#8294a8]">{r.id.slice(-6)}</td>
                       <td className="max-w-[220px]">
                         {r.embargoed ? (
-                          <p className="font-mono text-[11px] text-[#ebae7e]/80 italic">Embargoed - hidden until release</p>
+                          <p className="font-mono text-[11px] text-[#ebae7e]/80 italic">Embargoed — hidden until release</p>
+                        ) : r.confidential || !r.title ? (
+                          <p className="font-mono text-[11px] text-[#8294a8] italic">Confidential — hidden until settled</p>
                         ) : (
                           <>
                             <p className="font-medium text-[#f8f1ea] truncate" title={r.title}>{r.title}</p>
@@ -205,7 +208,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
                           </>
                         )}
                       </td>
-                      <td>{r.embargoed || !r.severity ? <span className="pill pill-embargoed">HIDDEN</span> : <SeverityPill value={r.severity} />}</td>
+                      <td>{r.embargoed || r.confidential || !r.severity ? <span className="pill pill-embargoed">HIDDEN</span> : <SeverityPill value={r.severity} />}</td>
                       <td><StatusPill value={r.status} /></td>
                     </tr>
                   ))}
@@ -214,7 +217,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
             </div>
           )}
           <p className="text-[11.5px] font-light text-[#8294a8] mt-4 leading-snug">
-            PoC contents, recipient addresses, and payout splits are never exposed on this public page.
+            Pre-settlement titles, severities, PoC contents, recipient addresses, and payout splits are never exposed on this public page.
           </p>
         </div>
       </section>

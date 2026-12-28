@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ethers } from "ethers";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
@@ -7,15 +8,21 @@ import { applyTriageAction, type TriageAction } from "./triage";
 import { planPayout, parseRewardTiers, payoutStatusFromItems, type ReportForPayout } from "./payout";
 import { getAdapter } from "./hinkal";
 import { appendApproval } from "./approval";
-import { evaluateFundingEvidence, evaluateSettlementReceipt } from "./funding";
+import { evaluateFundingEvidence, evaluateSettlementReceipt, type SettlementMode } from "./funding";
 import { isStaff, type SessionInfo } from "./auth";
-import { publicProgram, publicReport, privateReport, publicPayout, privatePayout } from "./dto";
+import { publicProgram, publicReport, privateReport, publicPayout, privatePayout, isPublicReportPublished } from "./dto";
 import { BNB_CHAIN_ID, DEFAULT_TOKEN, type Role } from "./constants";
 
 import { parseConfirmationsRequired } from "./env";
 export { parseConfirmationsRequired };
 function confirmationsRequired(): number {
   return parseConfirmationsRequired();
+}
+function dispatchLeaseMs(): number {
+  const raw = process.env.PONGO_DISPATCH_LEASE_MS;
+  if (!raw) return 120_000;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 100 ? n : 120_000;
 }
 function isPostgres(): boolean {
   const url = process.env.DATABASE_URL ?? "";
@@ -139,13 +146,13 @@ export async function listPrograms(filter?: { status?: string }) {
     include: { reports: { select: { status: true } } },
   });
   return programs.map((p) => ({
-    ...publicProgram({ ...p, _count: { reports: p.reports.filter((r) => r.status !== "EMBARGOED").length } }),
+    ...publicProgram({ ...p, _count: { reports: p.reports.filter((r) => isPublicReportPublished(r.status)).length } }),
   }));
 }
 
 /**
- * Public program detail. Embargoed reports expose ONLY id/status/embargoed (no title,
- * severity, payoutMode, counts, releaseAt or remaining time). reportCount excludes embargoed.
+ * Public program detail (P-04 default-deny). Pre-settlement reports expose ONLY id/status/confidential
+ * (no title, severity, payoutMode, releaseAt or timestamps). reportCount counts only published (PAID) reports.
  */
 export async function getProgram(id: string) {
   const program = await prisma.program.findUnique({
@@ -156,7 +163,7 @@ export async function getProgram(id: string) {
   const payouts = await prisma.payout.findMany({ where: { programId: id }, orderBy: { createdAt: "desc" } });
   const committed = await committedAmount(id);
   const allocated = BigInt(program.allocatedBudget);
-  const visibleCount = program.reports.filter((r) => r.status !== "EMBARGOED").length;
+  const visibleCount = program.reports.filter((r) => isPublicReportPublished(r.status)).length;
   return {
     ...publicProgram({ ...program, _count: { reports: visibleCount } }),
     reports: program.reports.map((r) => publicReport(r)),
@@ -507,13 +514,19 @@ export async function createPayout(
           const adapterForRecheck = getAdapter();
           const failedItems = await tx.payoutItem.findMany({
             where: { payout: { programId: program.id }, status: "FAILED" },
-            select: { id: true, txHash: true, recipientAddress: true, recipientInfoRaw: true, amount: true, allocationId: true, payoutId: true },
+            select: { id: true, txHash: true, recipientAddress: true, recipientInfoRaw: true, amount: true, allocationId: true, payoutId: true, payout: { select: { mode: true } } },
           });
           let anyReopened = false;
           for (const fi of failedItems) {
             if (!fi.txHash) throw conflict("RETRY_UNVERIFIED", "a FAILED item in this program has no bound tx hash; retry is blocked");
             const rcpt = await adapterForRecheck.getTransactionReceipt(fi.txHash);
-            const ev = evaluateSettlementReceipt(fi, rcpt, { tokenAddress: program.tokenAddress, treasuryAddress: adapterForRecheck.getTreasuryAddress(), requiredConfirmations: confirmationsRequired(), chainId: program.chainId });
+            const ev = evaluateSettlementReceipt(fi, rcpt, {
+              tokenAddress: program.tokenAddress,
+              treasuryAddress: adapterForRecheck.getTreasuryAddress(),
+              requiredConfirmations: confirmationsRequired(),
+              chainId: program.chainId,
+              mode: fi.payout.mode as SettlementMode,
+            });
             if (rcpt.found && rcpt.success && ev.ok) {
               anyReopened = true;
               await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
@@ -594,13 +607,19 @@ export async function createPayout(
 }
 
 /**
- * Step 2: durable dispatch. Claims PENDING -> ATTEMPTED conditionally (only one caller can broadcast),
- * calls the adapter, then persists scheduleId / tx hashes. A crash after ATTEMPTED is detected by
- * pollPayout and reconciled as UNKNOWN instead of being silently retried (no double broadcast).
+ * Step 2: durable, lease-fenced dispatch (P-02). Claims PENDING -> ATTEMPTED conditionally with a
+ * unique attempt ID and lease deadline so concurrent polls never quarantine an in-flight broadcast
+ * or erase returned hashes. If a lease expires after a real crash, recovery quarantines under lock
+ * and any late completion still binds txHash without overwriting the newer reconciliation state.
  */
 export async function dispatchPayout(payoutId: string, session: SessionInfo) {
   if (session.role !== "FINANCE") throw forbidden("ROLE_NOT_ALLOWED", "only FINANCE can dispatch payout broadcasts");
-  const claim = await prisma.payout.updateMany({ where: { id: payoutId, dispatchState: "PENDING" }, data: { dispatchState: "ATTEMPTED" } });
+  const attemptId = randomUUID();
+  const leaseUntil = new Date(Date.now() + dispatchLeaseMs());
+  const claim = await prisma.payout.updateMany({
+    where: { id: payoutId, dispatchState: "PENDING" },
+    data: { dispatchState: "ATTEMPTED", dispatchAttemptId: attemptId, dispatchLeaseUntil: leaseUntil },
+  });
   if (claim.count !== 1) {
     const existing = await prisma.payout.findUnique({ where: { id: payoutId }, include: { items: true } });
     if (!existing) throw notFound("PAYOUT_NOT_FOUND", `payout ${payoutId} not found`);
@@ -612,7 +631,7 @@ export async function dispatchPayout(payoutId: string, session: SessionInfo) {
   if (payout.mode === "PRIVATE_SEND_BATCH") {
     // A batch broadcast may only contain items that are still CREATED; stale/retried items are never re-broadcast.
     if (payout.items.some((i) => i.status !== "CREATED")) {
-      return markDispatchUnknown(payoutId, session, "batch contains non-CREATED items; manual reconciliation required");
+      return markDispatchUnknown(payoutId, attemptId, session, "batch contains non-CREATED items; manual reconciliation required");
     }
     try {
       const res = await adapter.privateSendBatch({
@@ -624,14 +643,33 @@ export async function dispatchPayout(payoutId: string, session: SessionInfo) {
       });
       const updated = await prisma.$transaction(async (tx) => {
         await lockPayout(tx, payoutId);
-        await tx.payoutItem.updateMany({ where: { payoutId, status: "CREATED" }, data: { status: "PENDING" } });
-        const p = await tx.payout.update({ where: { id: payoutId }, data: { status: "PENDING", depositTxHash: res.depositTxHash, scheduleId: res.scheduleId, dispatchState: "DISPATCHED" }, include: { items: true } });
-        await appendApproval(tx, { entityId: payoutId, actorRole: session.role, actorAddress: session.address, action: "PAYOUT_PENDING_RELAYER" });
+        const cur = await tx.payout.findUniqueOrThrow({ where: { id: payoutId }, include: { items: true } });
+        const ownsLease = cur.dispatchState === "ATTEMPTED" && cur.dispatchAttemptId === attemptId;
+        if (ownsLease) {
+          await tx.payoutItem.updateMany({ where: { payoutId, status: "CREATED" }, data: { status: "PENDING" } });
+          const p = await tx.payout.update({
+            where: { id: payoutId },
+            data: { status: "PENDING", depositTxHash: res.depositTxHash, scheduleId: res.scheduleId, dispatchState: "DISPATCHED", dispatchLeaseUntil: null },
+            include: { items: true },
+          });
+          await appendApproval(tx, { entityId: payoutId, actorRole: session.role, actorAddress: session.address, action: "PAYOUT_PENDING_RELAYER" });
+          return p;
+        }
+        // Lease was superseded (e.g., expired -> QUARANTINED): persist schedule/deposit evidence without overwriting reconciliation status.
+        const p = await tx.payout.update({
+          where: { id: payoutId },
+          data: {
+            depositTxHash: cur.depositTxHash ?? res.depositTxHash,
+            scheduleId: cur.scheduleId ?? res.scheduleId,
+          },
+          include: { items: true },
+        });
+        await appendApproval(tx, { entityId: payoutId, actorRole: session.role, actorAddress: session.address, action: "PAYOUT_LATE_BATCH_EVIDENCE_BOUND" });
         return p;
       });
       return privatePayout(updated);
     } catch (e) {
-      return markDispatchUnknown(payoutId, session, (e as Error).message);
+      return markDispatchUnknown(payoutId, attemptId, session, (e as Error).message);
     }
   }
 
@@ -640,13 +678,28 @@ export async function dispatchPayout(payoutId: string, session: SessionInfo) {
   let lastHash: string | null = null;
   for (const item of payout.items) {
     if (item.status !== "CREATED") continue;
+    // Before broadcasting each leg, verify this attempt still holds the active lease and item is still CREATED/hashless.
+    const live = await prisma.payout.findUnique({
+      where: { id: payoutId },
+      select: { dispatchState: true, dispatchAttemptId: true, items: { where: { id: item.id }, select: { status: true, txHash: true } } },
+    });
+    const liveItem = live?.items[0];
+    if (!live || live.dispatchState !== "ATTEMPTED" || live.dispatchAttemptId !== attemptId || !liveItem || liveItem.status !== "CREATED" || liveItem.txHash) {
+      failure = "dispatch lease lost before broadcasting remaining leg";
+      break;
+    }
     try {
       const res =
         payout.mode === "PRIVATE_TRANSFER"
           ? await adapter.privateTransfer({ chainId: payout.chainId, token: payout.tokenAddress, amount: item.amount, recipientInfoRaw: item.recipientInfoRaw as string })
           : await adapter.depositForOther({ chainId: payout.chainId, token: payout.tokenAddress, amount: item.amount, recipientInfoRaw: item.recipientInfoRaw as string });
       lastHash = res.txHash;
-      await prisma.payoutItem.updateMany({ where: { id: item.id, status: "CREATED" }, data: { status: "SENT", txHash: res.txHash } });
+      // Persist returned txHash durably: move CREATED -> SENT, or if lease expired and item moved to UNKNOWN,
+      // STILL bind txHash (where txHash is null) so real on-chain evidence is NEVER lost.
+      const moved = await prisma.payoutItem.updateMany({ where: { id: item.id, status: "CREATED", txHash: null }, data: { status: "SENT", txHash: res.txHash } });
+      if (moved.count === 0) {
+        await prisma.payoutItem.updateMany({ where: { id: item.id, txHash: null }, data: { txHash: res.txHash } });
+      }
     } catch (e) {
       failure = (e as Error).message.slice(0, 160);
       break;
@@ -654,10 +707,27 @@ export async function dispatchPayout(payoutId: string, session: SessionInfo) {
   }
   const updated = await prisma.$transaction(async (tx) => {
     await lockPayout(tx, payoutId);
+    const cur = await tx.payout.findUniqueOrThrow({ where: { id: payoutId }, include: { items: true } });
+    const ownsLease = cur.dispatchState === "ATTEMPTED" && cur.dispatchAttemptId === attemptId;
+    if (!ownsLease) {
+      // Do not overwrite QUARANTINED / RECONCILING state set by lease-expiry recovery; only bind lastHash if absent.
+      const p = await tx.payout.update({
+        where: { id: payoutId },
+        data: { txHash: cur.txHash ?? lastHash },
+        include: { items: true },
+      });
+      await appendApproval(tx, { entityId: payoutId, actorRole: session.role, actorAddress: session.address, action: "PAYOUT_LATE_DISPATCH_FENCED" });
+      return p;
+    }
     if (failure) await tx.payoutItem.updateMany({ where: { payoutId, status: "CREATED" }, data: { status: "UNKNOWN" } });
     const p = await tx.payout.update({
       where: { id: payoutId },
-      data: { status: failure ? "RECONCILING" : "PENDING", txHash: lastHash, ...(failure ? {} : { dispatchState: "DISPATCHED" }) },
+      data: {
+        status: failure ? "RECONCILING" : "PENDING",
+        txHash: lastHash ?? cur.txHash,
+        dispatchLeaseUntil: null,
+        ...(failure ? {} : { dispatchState: "DISPATCHED" }),
+      },
       include: { items: true },
     });
     await appendApproval(tx, { entityId: payoutId, actorRole: session.role, actorAddress: session.address, action: failure ? `PAYOUT_UNKNOWN: ${failure}` : "PAYOUT_SENT_AWAITING_RECEIPT" });
@@ -666,11 +736,15 @@ export async function dispatchPayout(payoutId: string, session: SessionInfo) {
   return privatePayout(updated);
 }
 
-async function markDispatchUnknown(payoutId: string, session: SessionInfo, message: string) {
+async function markDispatchUnknown(payoutId: string, attemptId: string, session: SessionInfo, message: string) {
   const reconciled = await prisma.$transaction(async (tx) => {
     await lockPayout(tx, payoutId);
+    const cur = await tx.payout.findUniqueOrThrow({ where: { id: payoutId }, include: { items: true } });
+    if (cur.dispatchState !== "ATTEMPTED" || cur.dispatchAttemptId !== attemptId) {
+      return cur;
+    }
     await tx.payoutItem.updateMany({ where: { payoutId, status: "CREATED" }, data: { status: "UNKNOWN" } });
-    const p = await tx.payout.update({ where: { id: payoutId }, data: { status: "RECONCILING" }, include: { items: true } });
+    const p = await tx.payout.update({ where: { id: payoutId }, data: { status: "RECONCILING", dispatchLeaseUntil: null }, include: { items: true } });
     await appendApproval(tx, { entityId: payoutId, actorRole: session.role, actorAddress: session.address, action: `PAYOUT_UNKNOWN: ${message.slice(0, 120)}` });
     return p;
   });
@@ -695,7 +769,7 @@ async function classifyReceipt(
   adapter: ReturnType<typeof getAdapter>,
   item: { id: string; txHash: string | null; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null },
   txHash: string,
-  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number },
+  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number; mode: SettlementMode },
 ): Promise<LegVerdict> {
   const r = await adapter.getTransactionReceipt(txHash);
   const ev = evaluateSettlementReceipt(item, r, ctx);
@@ -720,11 +794,17 @@ async function classifyReceipt(
  * (late success) is also reopened, never silently retried.
  */
 async function recheckTerminalPayout(
-  payout: { id: string; tokenAddress: string; status: string; items: { id: string; status: string; txHash: string | null; activeKey: string | null; allocationId: string; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null; allocation: { reportId: string } }[] },
+  payout: { id: string; tokenAddress: string; chainId: number; mode: string; status: string; items: { id: string; status: string; txHash: string | null; activeKey: string | null; allocationId: string; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null; allocation: { reportId: string } }[] },
   session: SessionInfo,
 ) {
   const adapter = getAdapter();
-  const ctx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: confirmationsRequired(), chainId: 56 };
+  const ctx = {
+    tokenAddress: payout.tokenAddress,
+    treasuryAddress: adapter.getTreasuryAddress(),
+    requiredConfirmations: confirmationsRequired(),
+    chainId: payout.chainId,
+    mode: payout.mode as SettlementMode,
+  };
   let changed = false;
   let doubleRisk = false;
   for (const item of payout.items) {
@@ -779,16 +859,37 @@ export async function pollPayout(id: string, session: SessionInfo) {
     payout = await prisma.payout.findUniqueOrThrow({ where: { id }, include: { items: { include: { allocation: true } } } });
     if (["COMPLETED", "FAILED", "PARTIAL"].includes(payout.status)) return privatePayout(payout);
   }
-  // Crash recovery: ATTEMPTED without stored scheduleId/hash and with CREATED items -> outcome unknown.
+  // Crash recovery (P-02): ATTEMPTED with CREATED items is ONLY quarantined once its dispatch lease has expired.
+  // While the lease is live, an in-flight dispatch owns the row and a concurrent poll must not wipe its CREATED legs.
   if (payout.dispatchState === "ATTEMPTED" && payout.items.some((i) => i.status === "CREATED")) {
-    await prisma.payoutItem.updateMany({ where: { payoutId: id, status: "CREATED" }, data: { status: "UNKNOWN" } });
-    await prisma.payout.update({ where: { id }, data: { status: "RECONCILING" } });
+    if (payout.dispatchLeaseUntil && payout.dispatchLeaseUntil.getTime() > Date.now()) {
+      return privatePayout(payout);
+    }
+    await prisma.$transaction(async (tx) => {
+      await lockPayout(tx, id);
+      const cur = await tx.payout.findUniqueOrThrow({ where: { id }, include: { items: true } });
+      if (cur.dispatchState !== "ATTEMPTED") return;
+      if (cur.dispatchLeaseUntil && cur.dispatchLeaseUntil.getTime() > Date.now()) return;
+      if (!cur.items.some((i) => i.status === "CREATED")) return;
+      await tx.payoutItem.updateMany({ where: { payoutId: id, status: "CREATED" }, data: { status: "UNKNOWN" } });
+      await tx.payout.update({ where: { id }, data: { status: "RECONCILING", dispatchState: "QUARANTINED", dispatchLeaseUntil: null } });
+      await appendApproval(tx, { entityId: id, actorRole: session.role, actorAddress: session.address, action: "PAYOUT_LEASE_EXPIRED_QUARANTINED" });
+    });
     payout = await prisma.payout.findUniqueOrThrow({ where: { id }, include: { items: { include: { allocation: true } } } });
+    if (payout.dispatchState === "QUARANTINED" && !payout.items.some((i) => i.txHash)) {
+      return privatePayout(payout);
+    }
   }
 
   const adapter = getAdapter();
   const need = confirmationsRequired();
-  const settlementCtx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need, chainId: payout.chainId };
+  const settlementCtx = {
+    tokenAddress: payout.tokenAddress,
+    treasuryAddress: adapter.getTreasuryAddress(),
+    requiredConfirmations: need,
+    chainId: payout.chainId,
+    mode: payout.mode as SettlementMode,
+  };
   let tracker: { status: string; items: unknown } | undefined;
   let settlementConflict = false;
 
@@ -937,7 +1038,13 @@ export async function resolvePayoutItem(
     }
 
     const receipt = await adapter.getTransactionReceipt(boundHash);
-    const ctx = { tokenAddress: payout.tokenAddress, treasuryAddress: adapter.getTreasuryAddress(), requiredConfirmations: need, chainId: payout.chainId };
+    const ctx = {
+      tokenAddress: payout.tokenAddress,
+      treasuryAddress: adapter.getTreasuryAddress(),
+      requiredConfirmations: need,
+      chainId: payout.chainId,
+      mode: payout.mode as SettlementMode,
+    };
     const ev = evaluateSettlementReceipt(item, receipt, ctx);
     if (input.outcome === "COMPLETED") {
       if (!ev.ok) throw conflict("RECEIPT_NOT_VERIFIED", ev.reason ?? "receipt does not prove settlement");

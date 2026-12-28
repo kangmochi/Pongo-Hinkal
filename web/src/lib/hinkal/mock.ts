@@ -132,8 +132,10 @@ export class MockHinkalAdapter implements HinkalAdapter {
       confirmations: t.polls,
       chainId: 56,
       from: t.from,
-      to: t.to,
+      to: MockHinkalAdapter.HINKAL,
       transfers: success ? [{ token: t.token, from: t.from, to: t.to, amount: t.amount, logIndex: 0 }] : [],
+      logEmitters: success ? [MockHinkalAdapter.HINKAL] : [],
+      hinkalLogIndex: success ? 0 : null,
     };
   }
 

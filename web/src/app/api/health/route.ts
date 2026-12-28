@@ -1,15 +1,19 @@
 import { NextResponse } from "next/server";
 import { handle } from "@/lib/http";
 import { getAdapter } from "@/lib/hinkal";
+import { isDemoEnabled, parsePongoMode } from "@/lib/env";
 
 export async function GET() {
-  return handle(async () =>
-    NextResponse.json({
+  return handle(async () => {
+    const adapter = getAdapter();
+    return NextResponse.json({
       ok: true,
       service: "pongo-web",
-      hinkalAdapter: getAdapter().kind,
-      demoMode: process.env.PONGO_DEMO_MODE === "1",
+      pongoMode: parsePongoMode(),
+      hinkalAdapter: adapter.kind,
+      chainId: 56,
+      demoMode: isDemoEnabled(),
       time: new Date().toISOString(),
-    }),
-  );
+    });
+  });
 }

@@ -95,8 +95,8 @@ export function Footer() {
             <div className="rounded-2xl border border-[#8294a8]/25 bg-[#060e24]/80 p-4">
               <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#8294a8]">
                 <span>SETTLEMENT</span>
-                <span className={`pill ${health?.hinkalAdapter === "sdk" ? "pill-ready" : health ? "pill-high" : "pill-rejected"}`}>
-                  {health?.hinkalAdapter === "sdk" ? "HINKAL SDK · LIVE" : health ? "HINKAL SDK" : "…"}
+                <span className={`pill ${health?.hinkalAdapter === "sdk" ? "pill-ready" : health ? "pill-triaging" : "pill-rejected"}`}>
+                  {health?.hinkalAdapter === "sdk" ? "MAINNET LIVE" : health ? "SIGNER STANDBY" : "…"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#8294a8] mt-2.5">
@@ -105,8 +105,8 @@ export function Footer() {
               </div>
               <p className="text-[11.5px] font-light mt-3 text-[#8294a8] leading-snug">
                 {health?.hinkalAdapter === "sdk"
-                  ? "Hinkal SDK adapter active on BNB Smart Chain mainnet."
-                  : "Connected to BNB Smart Chain mainnet (chain 56) via canonical Hinkal contracts."}
+                  ? "Hinkal SDK signer active on BNB Smart Chain mainnet (chain 56)."
+                  : "Preview mode: no live treasury signer attached. Requires HINKAL_ADAPTER=sdk and PONGO_MODE=production for live payouts."}
               </p>
             </div>
           </div>
