@@ -482,6 +482,55 @@ function isRetryableTxError(e: unknown): boolean {
  * Step 1: atomically persist the payout intent (payout + items + report links) under the program lock.
  * No chain call happens here; dispatchPayout performs the broadcast with a durable dispatch state.
  */
+/**
+ * P-02: Verify without trusting array position that a hashless Mode A item's leg is genuinely
+ * terminal `deposit_failed` (withdrawal never attempted).
+ * Requirements:
+ *  1) Every schedule entry NOT already bound to a sibling item in this payout MUST be
+ *     `status === "deposit_failed"` with `txHash === null` (zero `pending`/`processing`/
+ *     `waiting_for_relayer`/`sent_on_chain`/`failed`/unmatched `completed` entries may exist).
+ *  2) The number of unclaimed `deposit_failed` entries must equal the number of hashless
+ *     non-terminal items (or exceed 0 with zero ambiguous entries).
+ *  3) No hashed entry anywhere in the schedule matches this item's recipient/token/amount.
+ */
+async function verifyUnattemptedModeADepositFailed(
+  adapter: ReturnType<typeof getAdapter>,
+  scheduleId: string,
+  targetItem: { id: string; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null },
+  siblingBoundHashes: Set<string>,
+  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number; mode: SettlementMode; allowedRelayers?: Set<string> | null },
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const st = await adapter.getSendStatus(scheduleId);
+  if (!st.transactions.length) return { ok: false, reason: "schedule returned no transactions" };
+  let unclaimedDepositFailed = 0;
+  for (const entry of st.transactions) {
+    if (entry.txHash) {
+      const r = await adapter.getTransactionReceipt(entry.txHash);
+      if (receiptMatchesModeAItem(targetItem, r, ctx)) {
+        return { ok: false, reason: "a schedule transaction settled this recipient; cannot mark FAILED" };
+      }
+      if (siblingBoundHashes.has(entry.txHash.toLowerCase())) {
+        continue; // already accounted for by a sibling leg
+      }
+      return { ok: false, reason: `unclaimed hashed schedule entry (${entry.status}) prevents proving unattempted deposit_failed` };
+    }
+    if (entry.status === "deposit_failed") {
+      unclaimedDepositFailed += 1;
+      continue;
+    }
+    // Any unclaimed hashless entry that is NOT deposit_failed (e.g., pending / processing / failed)
+    // makes leg ownership ambiguous without an immutable leg ID -> fail closed!
+    return {
+      ok: false,
+      reason: `unclaimed schedule entry is ${entry.status} (not deposit_failed); cannot prove target leg was never attempted`,
+    };
+  }
+  if (unclaimedDepositFailed < 1) {
+    return { ok: false, reason: "no unclaimed hashless deposit_failed entry exists in schedule" };
+  }
+  return { ok: true };
+}
+
 export async function createPayout(
   input: { programId: string; reportIds: string[]; mode: import("./constants").PayoutMode; txCompletionTime?: string },
   session: SessionInfo,
@@ -537,22 +586,17 @@ export async function createPayout(
               allowedRelayers: adapterForRecheck.getAllowedRelayers?.() ?? null,
             };
             if (!fi.txHash) {
-              // Hashless FAILED item is ONLY valid for an authenticated Mode A terminal `deposit_failed` leg (P-02).
-              if (fi.payout.mode !== "PRIVATE_SEND_BATCH" || !fi.payout.scheduleId || fi.legIndex === null) {
+              // Hashless FAILED item is ONLY valid when EVERY unclaimed schedule entry is terminal deposit_failed (P-02).
+              if (fi.payout.mode !== "PRIVATE_SEND_BATCH" || !fi.payout.scheduleId) {
                 throw conflict("RETRY_UNVERIFIED", "a FAILED item in this program has no bound tx hash; retry is blocked");
               }
-              const st = await adapterForRecheck.getSendStatus(fi.payout.scheduleId);
-              const leg = st.transactions[fi.legIndex];
-              let settledElsewhere = false;
-              for (const other of st.transactions) {
-                if (!other.txHash) continue;
-                const r = await adapterForRecheck.getTransactionReceipt(other.txHash);
-                if (receiptMatchesModeAItem(fi, r, recheckCtx)) {
-                  settledElsewhere = true;
-                  break;
-                }
-              }
-              if (settledElsewhere || !leg || leg.status !== "deposit_failed" || leg.txHash) {
+              const siblings = await tx.payoutItem.findMany({
+                where: { payoutId: fi.payoutId, id: { not: fi.id }, txHash: { not: null } },
+                select: { txHash: true },
+              });
+              const siblingHashes = new Set(siblings.map((s) => s.txHash!.toLowerCase()));
+              const check = await verifyUnattemptedModeADepositFailed(adapterForRecheck, fi.payout.scheduleId, fi, siblingHashes, recheckCtx);
+              if (!check.ok) {
                 anyReopened = true;
                 await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
                 await tx.payout.updateMany({ where: { id: fi.payoutId }, data: { status: "RECONCILING" } });
@@ -951,101 +995,36 @@ export async function pollPayout(id: string, session: SessionInfo) {
       return receiptCache.get(k)!;
     };
 
-    for (const item of payout.items) {
-      if (item.status === "COMPLETED" || item.status === "FAILED") continue;
-      // Primary leg lookup uses stored legIndex; never blindly bind an unvalidated candidate hash (P-02).
-      const indexedLeg = item.legIndex === null ? undefined : st.transactions[item.legIndex];
+    const activeItems = payout.items.filter((i) => i.status !== "COMPLETED" && i.status !== "FAILED");
+    const boundItems = activeItems.filter((i) => !!i.txHash);
+    const unboundItems = activeItems.filter((i) => !i.txHash);
 
-      if (item.txHash) {
-        // Bound hash is immutable. Check if indexed leg reports a conflicting hash for this item.
-        if (indexedLeg?.txHash && indexedLeg.txHash.toLowerCase() !== item.txHash.toLowerCase()) {
-          const indexedRcpt = await getReceiptCached(indexedLeg.txHash);
-          // Only treat as conflict if the differing hash actually targets this item (not a reordered sibling leg).
-          if (receiptMatchesModeAItem(item, indexedRcpt, settlementCtx)) {
-            await transitionItem(item.id, item.status, { status: "UNKNOWN" });
-            continue;
-          }
-        }
-        const rc = await classifyReceipt(adapter, item, item.txHash, settlementCtx);
-        const next: LegVerdict =
-          rc.status === "FAILED"
-            ? { status: "UNKNOWN" }
-            : isQuarantined && rc.status !== "COMPLETED"
-              ? { status: "UNKNOWN" }
-              : rc;
-        const moved = await transitionItem(item.id, item.status, {
-          status: next.status,
-          ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
-        });
-        if (!moved && next.status === "COMPLETED") {
-          settlementConflict = true;
-          await prisma.payout.updateMany({ where: { id }, data: { status: "RECONCILING" } });
-          await appendApproval(prisma, { entityId: id, actorRole: session.role, actorAddress: session.address, action: `SETTLEMENT_CONFLICT item=${item.id}` });
-        }
-        continue;
-      }
-
-      // Unbound Mode A item (txHash === null): validate candidate receipt BEFORE persisting txHash (P-02).
-      // 1) Try indexed leg first; if its successful receipt belongs to another recipient (reordered schedule),
-      //    do NOT bind it — scan unclaimed schedule entries for a receipt matching this item.
-      let matchedLeg = indexedLeg;
-      let validatedHash: string | null = null;
-      let next: LegVerdict = { status: isQuarantined ? "UNKNOWN" : item.status === "SENT" ? "SENT" : "PENDING" };
-
-      if (!indexedLeg) {
-        await transitionItem(item.id, item.status, { status: "UNKNOWN" });
-        continue;
-      }
-
-      const candidatePool = [indexedLeg, ...st.transactions.filter((t) => t !== indexedLeg)];
-      for (const cand of candidatePool) {
-        if (!cand.txHash) continue;
-        if (claimedHashes.has(cand.txHash.toLowerCase())) continue;
-        const rcpt = await getReceiptCached(cand.txHash);
-        if (rcpt.found && rcpt.success) {
-          if (receiptMatchesModeAItem(item, rcpt, settlementCtx)) {
-            matchedLeg = cand;
-            validatedHash = cand.txHash;
-            break;
-          }
-          // Successful receipt belongs to a different recipient/leg: never bind it to this item!
-          continue;
-        }
-        if (cand === indexedLeg && rcpt.found && !rcpt.success && (cand.status === "failed" || cand.status === "completed" || cand.status === "sent_on_chain")) {
-          // Reverted tx explicitly reported for this legIndex: safe to bind as UNKNOWN so dual-control can confirm REVERTED -> FAILED.
-          matchedLeg = cand;
-          validatedHash = cand.txHash;
+    // Pass 0: evaluate items that already have an immutable bound txHash.
+    for (const item of boundItems) {
+      const boundHash = item.txHash!;
+      // Conflict check: if another distinct schedule entry ALSO transfers to this item's recipient, quarantine.
+      let hashConflict = false;
+      for (const entry of st.transactions) {
+        if (!entry.txHash || entry.txHash.toLowerCase() === boundHash.toLowerCase()) continue;
+        const r = await getReceiptCached(entry.txHash);
+        if (receiptMatchesModeAItem(item, r, settlementCtx)) {
+          hashConflict = true;
           break;
         }
       }
-
-      if (validatedHash) {
-        claimedHashes.add(validatedHash.toLowerCase());
-        const rc = await classifyReceipt(adapter, item, validatedHash, settlementCtx);
-        if (matchedLeg?.status === "failed" || matchedLeg?.status === "deposit_failed") {
-          next = rc.status === "COMPLETED" ? rc : { status: "UNKNOWN" };
-        } else {
-          next =
-            rc.status === "FAILED"
-              ? { status: "UNKNOWN" }
-              : isQuarantined && rc.status !== "COMPLETED"
-                ? { status: "UNKNOWN" }
-                : rc;
-        }
-      } else if (indexedLeg.status === "failed" || indexedLeg.status === "deposit_failed") {
-        // Hashless terminal failure (e.g., deposit_failed with txHash:null) stays UNKNOWN for dual-control resolution.
-        next = { status: "UNKNOWN" };
-      } else if (indexedLeg.txHash) {
-        // Candidate hash exists on indexedLeg but did NOT match this item (reordered/mismatched or not yet indexed):
-        // stay UNKNOWN without polluting txHash so a subsequent valid response can bind cleanly.
-        next = { status: "UNKNOWN" };
-      } else {
-        next = { status: isQuarantined ? "UNKNOWN" : item.status === "SENT" ? "SENT" : "PENDING" };
+      if (hashConflict) {
+        await transitionItem(item.id, item.status, { status: "UNKNOWN" });
+        continue;
       }
-
+      const rc = await classifyReceipt(adapter, item, boundHash, settlementCtx);
+      const next: LegVerdict =
+        rc.status === "FAILED"
+          ? { status: "UNKNOWN" }
+          : isQuarantined && rc.status !== "COMPLETED"
+            ? { status: "UNKNOWN" }
+            : rc;
       const moved = await transitionItem(item.id, item.status, {
         status: next.status,
-        ...(validatedHash ? { txHash: validatedHash } : {}),
         ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
       });
       if (!moved && next.status === "COMPLETED") {
@@ -1053,6 +1032,74 @@ export async function pollPayout(id: string, session: SessionInfo) {
         await prisma.payout.updateMany({ where: { id }, data: { status: "RECONCILING" } });
         await appendApproval(prisma, { entityId: id, actorRole: session.role, actorAddress: session.address, action: `SETTLEMENT_CONFLICT item=${item.id}` });
       }
+    }
+
+    // Pass 1 (P-02, zero array-position trust): bind unbound items ONLY when an unclaimed schedule entry's
+    // receipt cryptographically matches this item's recipient/token/amount via receiptMatchesModeAItem().
+    const stillUnbound: typeof unboundItems = [];
+    for (const item of unboundItems) {
+      let matchedEntry: (typeof st.transactions)[number] | null = null;
+      for (const cand of st.transactions) {
+        if (!cand.txHash) continue;
+        if (claimedHashes.has(cand.txHash.toLowerCase())) continue;
+        const rcpt = await getReceiptCached(cand.txHash);
+        if (rcpt.found && rcpt.success && receiptMatchesModeAItem(item, rcpt, settlementCtx)) {
+          matchedEntry = cand;
+          break;
+        }
+      }
+      if (!matchedEntry?.txHash) {
+        stillUnbound.push(item);
+        continue;
+      }
+      const validatedHash = matchedEntry.txHash;
+      claimedHashes.add(validatedHash.toLowerCase());
+      const rc = await classifyReceipt(adapter, item, validatedHash, settlementCtx);
+      const next: LegVerdict =
+        matchedEntry.status === "failed" || matchedEntry.status === "deposit_failed"
+          ? rc.status === "COMPLETED"
+            ? rc
+            : { status: "UNKNOWN" }
+          : rc.status === "FAILED"
+            ? { status: "UNKNOWN" }
+            : isQuarantined && rc.status !== "COMPLETED"
+              ? { status: "UNKNOWN" }
+              : rc;
+      const moved = await transitionItem(item.id, item.status, {
+        status: next.status,
+        txHash: validatedHash,
+        ...(next.logIndex !== undefined ? { settlementLogIndex: next.logIndex, settlementChainId: payout.chainId } : {}),
+      });
+      if (!moved && next.status === "COMPLETED") {
+        settlementConflict = true;
+        await prisma.payout.updateMany({ where: { id }, data: { status: "RECONCILING" } });
+        await appendApproval(prisma, { entityId: id, actorRole: session.role, actorAddress: session.address, action: `SETTLEMENT_CONFLICT item=${item.id}` });
+      }
+    }
+
+    // Pass 2 (P-02 pigeonhole elimination for reverted/unmatched legs):
+    // A reverted receipt has no ERC-20 transfer logs to identify a recipient, so NEVER bind it by array index
+    // when multiple unbound items exist. Bind ONLY when there is a UNIQUE remaining unbound item AND a UNIQUE
+    // remaining unclaimed schedule entry whose receipt is reverted.
+    const unclaimedEntries = st.transactions.filter((t) => !t.txHash || !claimedHashes.has(t.txHash.toLowerCase()));
+    if (stillUnbound.length === 1 && unclaimedEntries.length === 1 && unclaimedEntries[0].txHash) {
+      const soleItem = stillUnbound[0];
+      const soleEntry = unclaimedEntries[0];
+      const rcpt = await getReceiptCached(soleEntry.txHash!);
+      if (rcpt.found && !rcpt.success) {
+        claimedHashes.add(soleEntry.txHash!.toLowerCase());
+        await transitionItem(soleItem.id, soleItem.status, { status: "UNKNOWN", txHash: soleEntry.txHash! });
+        stillUnbound.length = 0;
+      }
+    }
+
+    // Any remaining unbound items stay hashless (never polluted with an unproven sibling hash).
+    const allUnclaimedInProgress =
+      unclaimedEntries.length > 0 &&
+      unclaimedEntries.every((e) => !e.txHash && (e.status === "pending" || e.status === "processing" || e.status === "waiting_for_relayer"));
+    for (const item of stillUnbound) {
+      const nextStatus = isQuarantined ? "UNKNOWN" : allUnclaimedInProgress ? (item.status === "SENT" ? "SENT" : "PENDING") : "UNKNOWN";
+      await transitionItem(item.id, item.status, { status: nextStatus });
     }
   } else {
     for (const item of payout.items) {
@@ -1154,21 +1201,10 @@ export async function resolvePayoutItem(
     }
 
     const verifyUnattemptedDepositFailed = async () => {
-      const st = await adapter.getSendStatus(payout.scheduleId!);
-      const leg = st.transactions[item.legIndex!];
-      if (!leg || leg.status !== "deposit_failed" || leg.txHash) {
-        throw conflict(
-          "UNPROVEN_NON_SETTLEMENT",
-          `schedule leg is ${leg?.status ?? "missing"} (txHash=${leg?.txHash ?? "none"}); only hashless deposit_failed legs prove withdrawal was never attempted`,
-        );
-      }
-      // Also prove no other entry in the schedule settled this item's recipient.
-      for (const other of st.transactions) {
-        if (!other.txHash) continue;
-        const r = await adapter.getTransactionReceipt(other.txHash);
-        if (receiptMatchesModeAItem(item, r, ctx)) {
-          throw conflict("UNPROVEN_NON_SETTLEMENT", "another schedule transaction settled this recipient; cannot mark FAILED");
-        }
+      const siblingHashes = new Set(payout.items.filter((i) => i.id !== item.id && i.txHash).map((i) => i.txHash!.toLowerCase()));
+      const check = await verifyUnattemptedModeADepositFailed(adapter, payout.scheduleId!, item, siblingHashes, ctx);
+      if (!check.ok) {
+        throw conflict("UNPROVEN_NON_SETTLEMENT", check.reason);
       }
     };
 

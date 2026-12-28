@@ -421,7 +421,152 @@ describe("P-02 dispatch lease & concurrent poll regression (Mode A & Mode B)", (
     expect(retryPolled.status).toBe("COMPLETED");
   });
 
-  it("P-03 residual: auditVerify reports chainVerified=false when SDK read fails on wrong-chain RPC", async () => {
+  it("Mode A (P-02 Repro A - reversed reverted sibling): binds completed item A to hashA and sole remaining item B to reverted hashB (zero misbinding)", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "Reversed Reverted Mode A",
+        slug: `rev-revert-a-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "800" }),
+        allocatedBudget: "5000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "Reversed reverted sibling bug",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for reversed [B/failed/hashB, A/completed/hashA] schedule.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: {
+          create: [
+            { role: "FINDER", recipientAddress: RECIPIENT_1, amount: "600" },
+            { role: "TRIAGER", recipientAddress: RECIPIENT_2, amount: "200" },
+          ],
+        },
+      },
+    });
+
+    const hashA = "0x" + randomBytes(32).toString("hex");
+    const hashB = "0x" + randomBytes(32).toString("hex");
+    const adapter = new MockHinkalAdapter();
+    // Schedule returns [B/failed/hashB, A/completed/hashA] in REVERSE order
+    adapter.getSendStatus = async (scheduleId: string) => ({
+      scheduleId,
+      chainId: 56,
+      transactions: [
+        { status: "failed", scheduledTime: new Date().toISOString(), txHash: hashB },
+        { status: "completed", scheduledTime: new Date().toISOString(), txHash: hashA },
+      ],
+    });
+    adapter.getTransactionReceipt = async (txHash: string) => {
+      if (txHash === hashA) {
+        return {
+          found: true,
+          success: true,
+          confirmations: 3,
+          chainId: 56,
+          from: "0x9999999999999999999999999999999999999999",
+          to: HINKAL_CORE,
+          transfers: [{ token: DEFAULT_TOKEN, from: HINKAL_CORE, to: RECIPIENT_1, amount: "600", logIndex: 1 }],
+          logEmitters: [HINKAL_CORE],
+        };
+      }
+      if (txHash === hashB) {
+        return {
+          found: true,
+          success: false,
+          confirmations: 3,
+          chainId: 56,
+          from: "0x9999999999999999999999999999999999999999",
+          to: HINKAL_CORE,
+          transfers: [],
+          logEmitters: [],
+        };
+      }
+      return { found: false, success: false, confirmations: 0, chainId: 56, from: null, to: null, transfers: [] };
+    };
+    setAdapter(adapter);
+
+    const created = await createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE);
+    const polled = await pollPayout(created.id, FINANCE);
+    const itemA = polled.items.find((i: any) => i.recipientAddress === RECIPIENT_1)!;
+    const itemB = polled.items.find((i: any) => i.recipientAddress === RECIPIENT_2)!;
+    // Item A MUST bind hashA (COMPLETED), NEVER hashB! Item B binds hashB (UNKNOWN) via elimination.
+    expect(itemA.txHash).toBe(hashA);
+    expect(itemA.status).toBe("COMPLETED");
+    expect(itemB.txHash).toBe(hashB);
+    expect(itemB.status).toBe("UNKNOWN");
+  });
+
+  it("Mode A (P-02 Repro B - reordered hashless processing + deposit_failed): rejects resolution and blocks replacement intent", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "Reordered Hashless Mode A",
+        slug: `reord-hashless-a-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "800" }),
+        allocatedBudget: "5000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "Reordered hashless bug",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for reordered [processing/null, deposit_failed/null] schedule.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "READY",
+        allocations: {
+          create: [
+            { role: "FINDER", recipientAddress: RECIPIENT_1, amount: "600" },
+            { role: "TRIAGER", recipientAddress: RECIPIENT_2, amount: "200" },
+          ],
+        },
+      },
+    });
+
+    const adapter = new MockHinkalAdapter();
+    // Reordered hashless schedule: index 0 is still `processing`, index 1 is `deposit_failed`
+    adapter.getSendStatus = async (scheduleId: string) => ({
+      scheduleId,
+      chainId: 56,
+      transactions: [
+        { status: "processing", scheduledTime: new Date().toISOString(), txHash: null },
+        { status: "deposit_failed", scheduledTime: new Date().toISOString(), txHash: null },
+      ],
+    });
+    setAdapter(adapter);
+
+    const created = await createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE);
+    const polled = await pollPayout(created.id, FINANCE);
+    const itemB = polled.items.find((i: any) => i.recipientAddress === RECIPIENT_2)!;
+    expect(itemB.status).toBe("UNKNOWN");
+    expect(itemB.txHash).toBeNull();
+
+    // Resolving itemB as FAILED MUST fail closed because another unclaimed entry is still `processing`!
+    await expect(
+      resolvePayoutItem(created.id, { itemId: itemB.id, outcome: "FAILED", reason: "attempt using sibling deposit_failed" }, FINANCE),
+    ).rejects.toThrow(/not deposit_failed/);
+
+    // Replacement payout MUST also remain blocked (activeKey still held)
+    await expect(createPayout({ programId: prog.id, reportIds: [rep.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE)).rejects.toThrow(/no unpaid/);
+  });
+
+  it("P-03 residual: auditVerify reports adapter=sdk, readOk=false, chainVerified=false when SDK-kind read fails", async () => {
     const fakeSdk = Object.assign(new MockHinkalAdapter(), {
       kind: "sdk" as const,
       readOnlyBalances: async () => {
@@ -433,18 +578,19 @@ describe("P-02 dispatch lease & concurrent poll regression (Mode A & Mode B)", (
     const prevChain = process.env.CHAIN_ID;
     const prevDb = process.env.DATABASE_URL;
     try {
-      // Bypass getAdapter prod DB check cleanly by running auditVerify with injected mock-kind or testing return shape directly
-      const failingMock = new MockHinkalAdapter();
-      failingMock.readOnlyBalances = async () => {
-        throw new Error("RPC eth_chainId mismatch");
-      };
-      setAdapter(failingMock);
+      process.env.PONGO_MODE = "production";
+      process.env.HINKAL_ADAPTER = "sdk";
+      process.env.CHAIN_ID = "56";
+      process.env.DATABASE_URL = "postgresql://u:p@localhost/test";
+      setAdapter(fakeSdk);
       const res = await auditVerify("0x" + "ab".repeat(32));
+      expect(res.adapter).toBe("sdk");
       expect(res.readOk).toBe(false);
       expect(res.chainVerified).toBe(false);
       expect(res.balancesVerified).toBe(false);
-      void fakeSdk;
+      expect(res.privateBalances).toEqual([]);
     } finally {
+      setAdapter(null);
       if (prevMode === undefined) delete process.env.PONGO_MODE;
       else process.env.PONGO_MODE = prevMode;
       if (prevAdapter === undefined) delete process.env.HINKAL_ADAPTER;
