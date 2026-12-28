@@ -102,13 +102,13 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">App-layer bounty pool budget</p>
               <p className="font-editorial text-[36px] leading-none text-[#ebae7e] mt-2">
-                {fmtUnits(remaining.toString(), 18, 0)}{" "}
+                {fmtUnits(remaining.toString(), 18, 2)}{" "}
                 <span className="font-mono text-xs text-[#8294a8]">USDT remaining</span>
               </p>
             </div>
             <div className="font-mono text-[11.5px] text-[#8294a8] leading-relaxed text-right">
-              <p>allocated {fmtUnits(allocated.toString(), 18, 0)}</p>
-              <p>committed {fmtUnits(committed.toString(), 18, 0)}</p>
+              <p>allocated {fmtUnits(allocated.toString(), 18, 2)}</p>
+              <p>committed {fmtUnits(committed.toString(), 18, 2)}</p>
             </div>
           </div>
           <div className="mt-4 h-5 rounded-full border border-[#8294a8]/28 bg-[#060e24]/80 overflow-hidden relative">
@@ -158,7 +158,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ id: st
                 <tr key={s}>
                   <td><span className={`pill ${TIER_BG[s]}`}>{s}</span></td>
                   <td className="font-mono font-medium whitespace-nowrap text-[#ebae7e]">
-                    {tiers[s] ? fmtUnits(tiers[s], 18, 0) : "-"} <span className="text-[10px] text-[#8294a8]">USDT</span>
+                    {tiers[s] ? fmtUnits(tiers[s], 18, 2) : "-"} <span className="text-[10px] text-[#8294a8]">USDT</span>
                   </td>
                   <td className="hidden sm:table-cell text-[13px] font-light text-[#8294a8]">{TIER_DESC[s]}</td>
                 </tr>

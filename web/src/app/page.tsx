@@ -124,7 +124,7 @@ export default async function Home() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <span className="pill pill-high">TOTAL POOL · {fmtUnits(totalPoolWei.toString(), 18, 0)} USDT</span>
+              <span className="pill pill-high">TOTAL POOL · {fmtUnits(totalPoolWei.toString(), 18, 2)} USDT</span>
               <CreateProgramCta />
             </div>
           </div>
@@ -172,7 +172,7 @@ export default async function Home() {
                       <div>
                         <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Max bounty</p>
                         <p className="font-editorial text-[34px] leading-none text-[#ebae7e] mt-1.5">
-                          {fmtUnits(tiers.CRITICAL ?? "0", 18, 0)}{" "}
+                          {fmtUnits(tiers.CRITICAL ?? "0", 18, 2)}{" "}
                           <span className="font-mono text-xs text-[#8294a8]">USDT</span>
                         </p>
                       </div>

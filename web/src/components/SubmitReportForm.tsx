@@ -108,7 +108,7 @@ export function SubmitReportForm({ programId, tiers }: { programId: string; tier
                   }`}
                 >
                   <span className={`pill ${s === "CRITICAL" ? "pill-critical" : s === "HIGH" ? "pill-high" : s === "MEDIUM" ? "pill-medium" : "pill-low"}`}>{s}</span>
-                  <p className="font-mono text-[11px] font-medium text-[#f8f1ea] mt-2">{fmtUnits(tiers[s] ?? "0", 18, 0)} USDT</p>
+                  <p className="font-mono text-[11px] font-medium text-[#f8f1ea] mt-2">{fmtUnits(tiers[s] ?? "0", 18, 2)} USDT</p>
                 </button>
               );
             })}
