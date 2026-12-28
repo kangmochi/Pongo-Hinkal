@@ -42,6 +42,7 @@
     "toml": "5.0.1",
     "ethers": "$ethers",
     "semver": "7.8.6",
-    "deepmerge-ts": "9.0.0"
+    "deepmerge-ts": "9.0.0",
+    "@noble/hashes": "1.8.2"
   }
 }
