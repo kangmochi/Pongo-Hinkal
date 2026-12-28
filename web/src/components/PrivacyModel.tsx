@@ -26,7 +26,7 @@ export function PrivacyModel() {
         <div className="flex flex-wrap items-end justify-between gap-4 mb-10 reveal">
           <div className="max-w-[640px]">
             <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
-              Privacy Model &amp; <em className="font-editorial-italic text-[#ebae7e]">Honest Limits</em>.
+              Privacy Model &amp; <em className="font-editorial-italic text-[#ebae7e]">Honest Limits</em>
             </h2>
             <p className="mt-3 text-[15px] font-light text-[#8294a8]">
               Every cryptographic guarantee and every operational trust boundary is stated plainly — zero overstated claims.

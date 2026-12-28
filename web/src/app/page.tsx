@@ -45,9 +45,9 @@ export default async function Home() {
             className="hero-enter font-editorial mt-6 text-[50px] sm:text-[78px] lg:text-[98px] leading-[1.06] tracking-[-0.025em] text-[#f8f1ea]"
             style={{ animationDelay: "0.14s" }}
           >
-            Break Things.
+            Break Things,
             <br />
-            Leak <em className="font-editorial-italic text-[#ebae7e]">nothing.</em>
+            Leak <em className="font-editorial-italic text-[#ebae7e]">nothing</em>
           </h1>
 
           <p
@@ -117,7 +117,7 @@ export default async function Home() {
           <div className="flex flex-wrap items-end justify-between gap-4 mb-10 reveal">
             <div>
               <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
-                Featured <em className="font-editorial-italic text-[#ebae7e]">bounty programs</em>.
+                Featured <em className="font-editorial-italic text-[#ebae7e]">bounty programs</em>
               </h2>
               <p className="mt-2 text-[15px] font-light text-[#8294a8]">
                 Pick a target, review scope &amp; severity tiers, and submit your PoC privately.

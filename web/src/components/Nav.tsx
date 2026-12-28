@@ -38,8 +38,8 @@ export function Nav() {
                 className="scale-110 invert brightness-110 contrast-125 mix-blend-screen"
               />
             </span>
-            <span className="font-mono text-[12px] tracking-[0.22em] uppercase text-[#f8f1ea]">
-              PONGO<b className="font-normal text-[#ebae7e]">/56</b>
+            <span className="font-mono text-[13px] font-medium tracking-[0.24em] uppercase text-[#f8f1ea]">
+              PONGO
             </span>
           </Link>
 

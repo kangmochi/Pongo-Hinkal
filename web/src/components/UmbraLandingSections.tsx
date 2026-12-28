@@ -28,8 +28,6 @@ const MODE_SPECS = {
 
 export function UmbraConsoleAndSpecs() {
   const [visibleLines, setVisibleLines] = useState(TERM_LINES.length);
-  const [series, setSeries] = useState([128, 134, 131, 140, 138, 146, 142, 149, 145, 151, 147, 153]);
-  const [relayerLoad, setRelayerLoad] = useState(64);
   const [cfg, setCfg] = useState<"modeA" | "modeB">("modeA");
 
   useEffect(() => {
@@ -44,37 +42,11 @@ export function UmbraConsoleAndSpecs() {
       if (step >= TERM_LINES.length) clearInterval(lineTimer);
     }, 450);
 
-    let seed = 42;
-    const nextRand = () => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296;
-      return seed / 4294967296;
-    };
-
-    const chartTimer = setInterval(() => {
-      setSeries((prev) => {
-        const nextVal = Math.round(126 + nextRand() * 28);
-        return [...prev.slice(1), nextVal];
-      });
-      setRelayerLoad(Math.round(58 + nextRand() * 18));
-    }, 1400);
-
     return () => {
       clearInterval(lineTimer);
-      clearInterval(chartTimer);
     };
   }, []);
 
-  const maxV = 165;
-  const minV = 115;
-  const points = series
-    .map((v, i) => {
-      const x = (i / (series.length - 1)) * 300;
-      const y = 112 - ((v - minV) / (maxV - minV)) * 96;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-  const areaPoints = `0,118 ${points} 300,118`;
-  const latest = series[series.length - 1];
   const activeSpec = MODE_SPECS[cfg];
 
   return (
@@ -91,11 +63,11 @@ export function UmbraConsoleAndSpecs() {
 
           <div className="max-w-[660px] mb-10 reveal">
             <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
-              A silent vault that settles <em className="font-editorial-italic text-[#ebae7e]">without a trace</em>.
+              A silent vault that settles <em className="font-editorial-italic text-[#ebae7e]">without a trace</em>
             </h2>
             <p className="mt-3 text-[15.5px] font-light text-[#8294a8]">
               Preview of Pongo&apos;s Hinkal settlement flow — shield, embargo, batch payout, and read-only audit.{" "}
-              <span className="demo-tag ml-1">TELEMETRY PREVIEW</span>
+              <span className="demo-tag ml-1">SETTLEMENT PREVIEW</span>
             </p>
           </div>
 
@@ -122,56 +94,60 @@ export function UmbraConsoleAndSpecs() {
               </div>
             </div>
 
-            {/* Right Telemetry Gauge */}
-            <div className="flex flex-col justify-between gap-5">
+            {/* Right Payout Receipt & Embargo Card */}
+            <div className="rounded-2xl border border-[#ebae7e]/22 bg-[#060e24]/70 p-5 flex flex-col justify-between gap-5">
               <div>
-                <div className="flex items-baseline justify-between">
-                  <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#8294a8]">relayer quote stability</span>
-                  <span className="font-mono text-[11px] text-[#ebae7e]">0.25% + 0.00004 BNB</span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#8294a8]">
+                    REPORT #PO-204 · <span className="text-[#ff9e66]">CRITICAL</span>
+                  </span>
+                  <span className="pill pill-ready">EMBARGO CLEARED</span>
                 </div>
-                <p className="font-editorial text-[42px] leading-none text-[#f8f1ea] mt-2">
-                  {latest} <span className="font-mono text-xs text-[#8294a8]">ms · proof</span>
-                </p>
 
-                <svg viewBox="0 0 300 120" className="w-full h-[112px] mt-3 overflow-visible" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="kyotoChartFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="rgba(235,174,126,0.34)" />
-                      <stop offset="100%" stopColor="rgba(235,174,126,0)" />
-                    </linearGradient>
-                  </defs>
-                  <polygon points={areaPoints} fill="url(#kyotoChartFill)" />
-                  <polyline points={points} fill="none" stroke="#EBAE7E" strokeWidth="1.8" strokeLinejoin="round" />
-                </svg>
+                <div className="mt-3.5 flex items-baseline justify-between gap-2">
+                  <p className="font-editorial text-[36px] leading-none text-[#f8f1ea]">
+                    5,000 <span className="font-mono text-xs text-[#ebae7e]">USDT</span>
+                  </p>
+                  <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#8294a8]">
+                    PRIVATE BATCH · MODE A
+                  </span>
+                </div>
+
+                <div className="mt-5 space-y-3 font-mono text-[11px]">
+                  <div>
+                    <div className="flex items-center justify-between text-[#f8f1ea]/90 mb-1.5">
+                      <span>FINDER SPLIT · 80%</span>
+                      <span className="text-[#ebae7e]">4,000 USDT</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#0a1633] overflow-hidden">
+                      <div className="h-full rounded-full bg-gradient-to-r from-[#ebae7e] to-[#e66c27] w-[80%]" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[#f8f1ea]/80 mb-1.5">
+                      <span>TRIAGER SPLIT · 20%</span>
+                      <span className="text-[#8294a8]">1,000 USDT</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#0a1633] overflow-hidden">
+                      <div className="h-full rounded-full bg-[#8294a8]/75 w-[20%]" />
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="space-y-2.5 font-mono text-[11px]">
-                <div>
-                  <div className="flex justify-between text-[#8294a8] mb-1">
-                    <span>RELAYER POOL</span>
-                    <span className="text-[#f8f1ea]">{relayerLoad}%</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-[#060e24] overflow-hidden">
-                    <div className="h-full rounded-full bg-gradient-to-r from-[#ebae7e] to-[#e66c27] transition-all duration-700" style={{ width: `${relayerLoad}%` }} />
-                  </div>
+              <div className="border-t border-[#8294a8]/18 pt-4 space-y-2.5 font-mono text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#8294a8]">TREASURY ↔ RECIPIENT</span>
+                  <span className="text-[#6ee7b7]">0 ON-CHAIN LINK</span>
                 </div>
-                <div>
-                  <div className="flex justify-between text-[#8294a8] mb-1">
-                    <span>CONFIRMATIONS</span>
-                    <span className="text-[#6ee7b7]">≥ 2 BLOCKS</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-[#060e24] overflow-hidden">
-                    <div className="h-full rounded-full bg-[#6ee7b7]/80 w-[88%]" />
-                  </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#8294a8]">HINKAL SCHEDULE</span>
+                  <span className="text-[#ebae7e]">sch_9f2a…c04 · SETTLED</span>
                 </div>
-                <div>
-                  <div className="flex justify-between text-[#8294a8] mb-1">
-                    <span>APPROVAL CHAIN</span>
-                    <span className="text-[#ebae7e]">SHA-256 VERIFIED</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-[#060e24] overflow-hidden">
-                    <div className="h-full rounded-full bg-[#ebae7e]/85 w-full" />
-                  </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#8294a8]">VIEWING KEY AUDIT</span>
+                  <span className="text-[#6ee7b7]">READ-ONLY VERIFIED</span>
                 </div>
               </div>
             </div>
@@ -220,7 +196,7 @@ export function UmbraConsoleAndSpecs() {
 
           <div className="max-w-[660px] mb-10 reveal">
             <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
-              Privacy isn&apos;t hiding — it&apos;s <em className="font-editorial-italic text-[#ebae7e]">protecting the defenders</em>.
+              Privacy isn&apos;t hiding — it&apos;s <em className="font-editorial-italic text-[#ebae7e]">protecting the defenders</em>
             </h2>
           </div>
 
@@ -269,7 +245,7 @@ export function UmbraConsoleAndSpecs() {
           <div className="flex flex-wrap items-end justify-between gap-6 mb-8 reveal">
             <div>
               <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
-                Two <em className="font-editorial-italic text-[#ebae7e]">payout rails</em>.
+                Two <em className="font-editorial-italic text-[#ebae7e]">payout rails</em>
               </h2>
               <p className="mt-2 text-[15px] font-light text-[#8294a8]">
                 Same audited triage workflow — researchers pick how they want to receive funds.
@@ -336,7 +312,7 @@ export function UmbraFaqSection() {
         </div>
 
         <h2 className="font-editorial text-[36px] sm:text-[46px] text-center mb-10 reveal">
-          Questions you&apos;ll <em className="font-editorial-italic text-[#ebae7e]">ask</em>.
+          Questions you&apos;ll <em className="font-editorial-italic text-[#ebae7e]">ask</em>
         </h2>
 
         <div className="kfaq reveal">
