@@ -851,10 +851,18 @@ describe("P-02 dispatch lease & concurrent poll regression (Mode A & Mode B)", (
     expect(pubList.payouts).toHaveLength(0);
     await expect(getPayout(created.id, null)).rejects.toThrow(/not found/);
 
-    // Staff still sees the pending payout and live 200 commitment
+    // Staff still sees the pending payout, full private reconciliation fields, and live 200 commitment
     const staffProg = await getProgram(prog.id, FINANCE);
     expect(staffProg.payouts).toHaveLength(1);
     expect(staffProg.budget.committed).toBe("200");
+    const staffProgPayout = staffProg.payouts[0] as any;
+    expect(staffProgPayout.scheduleId).toBeTruthy();
+    expect(staffProgPayout.dispatchState).toBe("DISPATCHED");
+    expect("txCompletionTime" in staffProgPayout).toBe(true);
+    expect(Array.isArray(staffProgPayout.items)).toBe(true);
+    expect(staffProgPayout.items).toHaveLength(1);
+    expect(staffProgPayout.items[0].recipientAddress).toBe(RECIPIENT_1);
+    expect(staffProgPayout.items[0].amount).toBe("200");
     const staffPayout = await getPayout(created.id, FINANCE);
     expect(staffPayout.id).toBe(created.id);
   });
@@ -999,5 +1007,108 @@ describe("P-02 dispatch lease & concurrent poll regression (Mode A & Mode B)", (
     });
     setAdapter(new MockHinkalAdapter());
     await expect(createPayout({ programId: prog.id, reportIds: [r1.id, r2.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE)).rejects.toThrow(/identical/);
+  });
+
+  it("X-01 global guard: createPayout pauses program, forces RECONCILING, withdraws PAID, and logs CRITICAL_DOUBLE_PAYMENT_CONFLICT", async () => {
+    const prog = await prisma.program.create({
+      data: {
+        name: "X01 Guard Conflict",
+        slug: `x01-guard-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+        ownerWallet: FINANCE.address,
+        scopeJson: JSON.stringify([{ name: "Vault" }]),
+        rewardTiersJson: JSON.stringify({ HIGH: "200" }),
+        allocatedBudget: "1000",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        status: "ACTIVE",
+      },
+    });
+    const rep1 = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_1,
+        title: "X01 guard paid report",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-01 global guard conflict on report 1.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_1,
+        status: "PAID",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_1, amount: "200" }] },
+      },
+      include: { allocations: true },
+    });
+    const rep2 = await prisma.report.create({
+      data: {
+        programId: prog.id,
+        reporterAddress: RECIPIENT_2,
+        title: "X01 guard ready report",
+        severity: "HIGH",
+        pocSummary: "Full reproduction steps for X-01 global guard conflict on report 2.",
+        payoutMode: "PUBLIC_ROUTING",
+        recipientAddress: RECIPIENT_2,
+        status: "READY",
+        allocations: { create: [{ role: "FINDER", recipientAddress: RECIPIENT_2, amount: "200" }] },
+      },
+    });
+    const alloc1 = rep1.allocations[0].id;
+    const oldHash = "0x" + randomBytes(32).toString("hex");
+    const newHash = "0x" + randomBytes(32).toString("hex");
+
+    const oldPayout = await prisma.payout.create({
+      data: {
+        programId: prog.id,
+        reportIdsJson: JSON.stringify([rep1.id]),
+        totalAmount: "200",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        mode: "PRIVATE_SEND_BATCH",
+        status: "FAILED",
+        dispatchState: "DISPATCHED",
+        items: {
+          create: [{ allocationId: alloc1, activeKey: null, legIndex: 0, recipientAddress: RECIPIENT_1, amount: "200", status: "FAILED", txHash: oldHash }],
+        },
+      },
+    });
+    await prisma.payout.create({
+      data: {
+        programId: prog.id,
+        reportIdsJson: JSON.stringify([rep1.id]),
+        totalAmount: "200",
+        tokenAddress: DEFAULT_TOKEN,
+        chainId: 56,
+        mode: "PRIVATE_SEND_BATCH",
+        status: "COMPLETED",
+        dispatchState: "DISPATCHED",
+        items: {
+          create: [{ allocationId: alloc1, activeKey: alloc1, legIndex: 0, recipientAddress: RECIPIENT_1, amount: "200", status: "COMPLETED", txHash: newHash, settlementChainId: 56, settlementLogIndex: 0 }],
+        },
+      },
+    });
+
+    const adapter = new MockHinkalAdapter();
+    adapter.getTransactionReceipt = async () => ({
+      found: true,
+      success: true,
+      confirmations: 3,
+      chainId: 56,
+      from: "0x9999999999999999999999999999999999999999",
+      to: HINKAL_CORE,
+      transfers: [{ token: DEFAULT_TOKEN, from: HINKAL_CORE, to: RECIPIENT_1, amount: "200", logIndex: 7 }],
+      logEmitters: [HINKAL_CORE],
+    });
+    setAdapter(adapter);
+
+    const payoutsBefore = await prisma.payout.count({ where: { programId: prog.id } });
+    await expect(createPayout({ programId: prog.id, reportIds: [rep2.id], mode: "PRIVATE_SEND_BATCH" }, FINANCE)).rejects.toThrow(/PAUSED|DOUBLE_PAYMENT_CONFLICT/);
+
+    expect(await prisma.payout.count({ where: { programId: prog.id } })).toBe(payoutsBefore);
+    const progAfter = await prisma.program.findUniqueOrThrow({ where: { id: prog.id } });
+    expect(progAfter.status).toBe("PAUSED");
+    const oldAfter = await prisma.payout.findUniqueOrThrow({ where: { id: oldPayout.id } });
+    expect(oldAfter.status).toBe("RECONCILING");
+    const rep1After = await prisma.report.findUniqueOrThrow({ where: { id: rep1.id } });
+    expect(rep1After.status).toBe("READY");
+    const logs = await prisma.approvalLog.findMany({ where: { entityId: oldPayout.id } });
+    expect(logs.some((l) => l.action.includes("CRITICAL_DOUBLE_PAYMENT_CONFLICT"))).toBe(true);
   });
 });

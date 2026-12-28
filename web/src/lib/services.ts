@@ -186,7 +186,7 @@ export async function getProgram(id: string, session: SessionInfo | null = null)
   return {
     ...publicProgram({ ...program, _count: { reports: visibleCount } }),
     reports: program.reports.map((r) => publicReport(r)),
-    payouts: visiblePayouts.map(publicPayout),
+    payouts: visiblePayouts.map((p) => (staff ? privatePayout(p) : publicPayout(p))),
     budget: { allocated: program.allocatedBudget, committed: committed.toString(), remaining: (allocated - committed).toString() },
   };
 }
@@ -616,6 +616,12 @@ export async function createPayout(
   let reopenedGlobal = false;
   while (!payoutId) {
     attempt += 1;
+    let guardPhase: { active: boolean; payoutId: string; reportId: string; txHash: string | null } = {
+      active: false,
+      payoutId: "",
+      reportId: "",
+      txHash: null,
+    };
     try {
       const txResult = await prisma.$transaction(
         async (tx) => {
@@ -631,7 +637,8 @@ export async function createPayout(
           }
           const allocIds = reports.flatMap((r) => r.allocations.map((a) => a.id));
           // GLOBAL fail-closed retry guard: recheck every FAILED item of the WHOLE program under the lock before
-          // committedAmount is computed. Late success -> reopen (committed, durable) and block this retry.
+          // committedAmount is computed. Late success -> reopen (committed, durable) and block this retry;
+          // activeKey collision with a replacement -> pause program, force RECONCILING, withdraw PAID, and log critical conflict (X-01).
           const adapterForRecheck = getAdapter();
           const failedItems = await tx.payoutItem.findMany({
             where: { payout: { programId: program.id }, status: "FAILED" },
@@ -644,10 +651,40 @@ export async function createPayout(
               amount: true,
               allocationId: true,
               payoutId: true,
+              allocation: { select: { reportId: true } },
               payout: { select: { mode: true, scheduleId: true } },
             },
           });
           let anyReopened = false;
+          const conflictPayoutIds = new Set<string>();
+          const conflictReportIds = new Set<string>();
+          const conflictHashes: string[] = [];
+
+          const reopenOrRecordConflict = async (fi: (typeof failedItems)[number]) => {
+            const existingActive = await tx.payoutItem.findFirst({
+              where: { activeKey: fi.allocationId, id: { not: fi.id } },
+              select: { id: true, payoutId: true },
+            });
+            if (existingActive) {
+              conflictPayoutIds.add(fi.payoutId);
+              conflictReportIds.add(fi.allocation.reportId);
+              if (fi.txHash) conflictHashes.push(fi.txHash);
+              return;
+            }
+            guardPhase = { active: true, payoutId: fi.payoutId, reportId: fi.allocation.reportId, txHash: fi.txHash };
+            const res = await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
+            guardPhase.active = false;
+            if (res.count === 1) {
+              anyReopened = true;
+              // X-03: Supersede any prior CONFIRMED resolution so a fresh dual-control cycle is possible once evidence recovers.
+              await tx.payoutResolution.updateMany({
+                where: { payoutItemId: fi.id, status: "CONFIRMED" },
+                data: { status: "SUPERSEDED", confirmedByAddress: null, confirmedByRole: null },
+              });
+              await tx.payout.updateMany({ where: { id: fi.payoutId }, data: { status: "RECONCILING" } });
+            }
+          };
+
           for (const fi of failedItems) {
             const recheckCtx = {
               tokenAddress: program.tokenAddress,
@@ -668,36 +705,43 @@ export async function createPayout(
               });
               const check = await verifyUnattemptedModeADepositFailed(adapterForRecheck, fi.payout.scheduleId, fi, allItems, recheckCtx);
               if (!check.ok) {
-                anyReopened = true;
-                await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
-                // X-03: Supersede any prior CONFIRMED resolution so a fresh dual-control cycle is possible once evidence recovers.
-                await tx.payoutResolution.updateMany({
-                  where: { payoutItemId: fi.id, status: "CONFIRMED" },
-                  data: { status: "SUPERSEDED", confirmedByAddress: null, confirmedByRole: null },
-                });
-                await tx.payout.updateMany({ where: { id: fi.payoutId }, data: { status: "RECONCILING" } });
+                await reopenOrRecordConflict(fi);
               }
               continue;
             }
             const rcpt = await adapterForRecheck.getTransactionReceipt(fi.txHash);
             const ev = evaluateSettlementReceipt(fi, rcpt, recheckCtx);
             if (rcpt.found && rcpt.success && ev.ok) {
-              anyReopened = true;
-              await tx.payoutItem.updateMany({ where: { id: fi.id, status: "FAILED" }, data: { status: "UNKNOWN", activeKey: fi.allocationId } });
-              await tx.payoutResolution.updateMany({
-                where: { payoutItemId: fi.id, status: "CONFIRMED" },
-                data: { status: "SUPERSEDED", confirmedByAddress: null, confirmedByRole: null },
-              });
-              await tx.payout.updateMany({ where: { id: fi.payoutId }, data: { status: "RECONCILING" } });
+              await reopenOrRecordConflict(fi);
               continue;
             }
             if (!(rcpt.found && !rcpt.success && ev.verdict === "REVERTED")) {
               throw conflict("RETRY_UNVERIFIED", `FAILED item ${fi.id} is no longer provably non-settled (verdict ${ev.verdict}); retry blocked`);
             }
           }
+          if (conflictPayoutIds.size > 0) {
+            await tx.program.update({ where: { id: program.id }, data: { status: "PAUSED" } });
+            await tx.payout.updateMany({
+              where: { id: { in: Array.from(conflictPayoutIds) } },
+              data: { status: "RECONCILING" },
+            });
+            await tx.report.updateMany({
+              where: { id: { in: Array.from(conflictReportIds) }, status: "PAID" },
+              data: { status: "READY" },
+            });
+            for (const cPid of conflictPayoutIds) {
+              await appendApproval(tx, {
+                entityId: cPid,
+                actorRole: session.role,
+                actorAddress: session.address,
+                action: `CRITICAL_DOUBLE_PAYMENT_CONFLICT program=${program.id} txs=${conflictHashes.join(",")}`,
+              });
+            }
+            return { reopened: false as const, conflict: true as const, id: null as string | null };
+          }
           if (anyReopened) {
             // Commit the reopening durably and refuse this retry (budget must be revalidated with the reopened leg committed).
-            return { reopened: true as const, id: null as string | null };
+            return { reopened: true as const, conflict: false as const, id: null as string | null };
           }
           const items = await tx.payoutItem.findMany({ where: { allocationId: { in: allocIds } }, select: { allocationId: true, status: true, activeKey: true } });
           const reportsForPlan: ReportForPayout[] = reports.map((r) => ({
@@ -742,17 +786,45 @@ export async function createPayout(
             if (res.count !== 1) throw conflict("BAD_STATUS", `report ${r.id} is no longer READY`);
           }
           await appendApproval(tx, { entityId: created.id, actorRole: session.role, actorAddress: session.address, action: `PAYOUT_CREATED ${plan.mode}` });
-          return { reopened: false as const, id: created.id as string | null };
+          return { reopened: false as const, conflict: false as const, id: created.id as string | null };
         },
         isPostgres() ? { isolationLevel: "Serializable", timeout: 15000 } : { timeout: 15000 },
       );
+      if (txResult.conflict) {
+        throw conflict(
+          "DOUBLE_PAYMENT_CONFLICT",
+          "a previously FAILED leg settled late while a replacement already holds activeKey; program has been PAUSED for manual reconciliation",
+        );
+      }
       if (txResult.reopened) {
         reopenedGlobal = true;
         throw conflict("RETRY_BLOCKED_REOPENED", "a previously FAILED leg in this program has settled late; it was reopened and the retry is refused until the budget is revalidated");
       }
       payoutId = txResult.id;
     } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw conflict("ALREADY_PAID", "an allocation in this payout already has an active or completed payout item");
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        if (guardPhase.active && guardPhase.payoutId) {
+          // Fallback fresh transaction for residual global-guard P2002 so Postgres never hits 25P02.
+          await prisma.$transaction(async (tx) => {
+            await lockProgram(tx, input.programId);
+            await lockPayout(tx, guardPhase.payoutId);
+            await tx.program.update({ where: { id: input.programId }, data: { status: "PAUSED" } });
+            await tx.payout.updateMany({ where: { id: guardPhase.payoutId }, data: { status: "RECONCILING" } });
+            await tx.report.updateMany({ where: { id: guardPhase.reportId, status: "PAID" }, data: { status: "READY" } });
+            await appendApproval(tx, {
+              entityId: guardPhase.payoutId,
+              actorRole: session.role,
+              actorAddress: session.address,
+              action: `CRITICAL_DOUBLE_PAYMENT_CONFLICT program=${input.programId} p2002=true${guardPhase.txHash ? ` txs=${guardPhase.txHash}` : ""}`,
+            });
+          });
+          throw conflict(
+            "DOUBLE_PAYMENT_CONFLICT",
+            "a previously FAILED leg settled late while a replacement already holds activeKey; program has been PAUSED for manual reconciliation",
+          );
+        }
+        throw conflict("ALREADY_PAID", "an allocation in this payout already has an active or completed payout item");
+      }
       if (isRetryableTxError(e) && attempt < 3) {
         await new Promise((r) => setTimeout(r, 60 * attempt));
         continue;
