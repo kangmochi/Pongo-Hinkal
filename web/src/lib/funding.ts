@@ -1,16 +1,22 @@
 /**
- * Pure evaluation of on-chain evidence (audit rounds 3–8 / P-01).
+ * Pure evaluation of on-chain evidence (audit rounds 3–9 / P-01 hardened).
  * - Funding: the program owner must have shielded at least the allocated budget, in the
  *   program token, into a Hinkal contract on the same chain, from the owner/treasury wallet.
- * - Settlement (mode-specific):
- *   * PRIVATE_SEND_BATCH (Mode A): relayer- or treasury-submitted withdrawal from canonical
- *     Hinkal contracts to the exact recipientAddress in tokenAddress, allowing bounded relayer
- *     fee deduction (net <= gross, net >= gross - feeTolerance).
- *   * DEPOSIT_FOR_OTHER (Mode B2): treasury-submitted tx interacting with canonical Hinkal
- *     contracts with an exact ERC-20 Transfer from treasury into Hinkal for item.amount.
- *   * PRIVATE_TRANSFER (Mode B1): shielded Hinkal contract tx emitting canonical Hinkal logs
- *     (no public ERC-20 Transfer is emitted by shielded-to-shielded transfers).
+ * - Settlement (mode-specific, fail-closed against crafted receipts):
+ *   * PRIVATE_SEND_BATCH (Mode A): tx MUST target a canonical Hinkal contract (`receipt.to`
+ *     in HINKAL_BSC_ADDRESSES), satisfy any configured relayer allowlist (`allowedRelayers`),
+ *     and contain an ERC-20 Transfer log originating FROM a canonical Hinkal contract
+ *     (`t.from` in HINKAL_BSC_ADDRESSES) to the exact `item.recipientAddress` in `tokenAddress`
+ *     within bounded relayer fee tolerance (`minNet <= got <= gross`).
+ *   * DEPOSIT_FOR_OTHER (Mode B2): tx MUST come from `treasuryAddress`, target a canonical
+ *     Hinkal contract, emit an exact ERC-20 Transfer from treasury into Hinkal for `item.amount`,
+ *     AND carry a verified `recipientBindingHash` matching `sha256(item.recipientInfoRaw)`.
+ *   * PRIVATE_TRANSFER (Mode B1): shielded-to-shielded transfers emit no public recipient or
+ *     amount in ERC-20 logs; settlement is REFUSED (`MISMATCH`) unless an explicit verified
+ *     `privateCreditProof` binds `(recipientInfoRaw, token, amount, hinkalLogIndex)`.
  */
+import { createHash } from "node:crypto";
+
 export type TransferLog = { token: string; from: string; to: string; amount: string; logIndex: number };
 
 export type FundingEvidence = {
@@ -34,6 +40,10 @@ export const NATIVE_TOKEN = "0x0000000000000000000000000000000000000000";
 export const BSC_CHAIN_ID = 56;
 /** Default max relayer fee tolerance on Mode A withdrawals (500 bps = 5%). */
 export const DEFAULT_MODE_A_FEE_TOLERANCE_BPS = 500;
+
+export function hashRecipientInfo(recipientInfoRaw: string): string {
+  return createHash("sha256").update(recipientInfoRaw).digest("hex");
+}
 
 export type FundingRequirements = {
   ownerWallet: string;
@@ -67,7 +77,6 @@ export function evaluateFundingEvidence(ev: FundingEvidence, req: FundingRequire
   if (total < BigInt(req.minAmount)) {
     return { ok: false, reason: `funding transfers into Hinkal total ${total}, below allocated budget ${req.minAmount} in token ${req.tokenAddress}` };
   }
-  // A plain ERC-20 transfer to a Hinkal address is NOT a shield: the tx must call/emit from a Hinkal contract.
   const touchedHinkalContract =
     (ev.to ? HINKAL_BSC_ADDRESSES.has(ev.to.toLowerCase()) : false) ||
     ev.logEmitters.some((a) => HINKAL_BSC_ADDRESSES.has(a.toLowerCase()));
@@ -79,6 +88,12 @@ export function evaluateFundingEvidence(ev: FundingEvidence, req: FundingRequire
 
 export type SettlementMode = "PRIVATE_SEND_BATCH" | "PRIVATE_TRANSFER" | "DEPOSIT_FOR_OTHER";
 export type SettlementItem = { recipientAddress: string | null; amount: string; recipientInfoRaw: string | null };
+export type PrivateCreditProof = {
+  recipientBindingHash: string;
+  token: string;
+  amount: string;
+  logIndex: number;
+};
 export type SettlementReceipt = {
   found: boolean;
   success: boolean;
@@ -89,6 +104,10 @@ export type SettlementReceipt = {
   transfers: TransferLog[];
   logEmitters?: string[];
   hinkalLogIndex?: number | null;
+  /** Cryptographic hash of recipientInfoRaw proven by depositForOther commitment/calldata (Mode B2). */
+  recipientBindingHash?: string | null;
+  /** Verified recipient-bound shielded credit proof (required for Mode B1 PRIVATE_TRANSFER). */
+  privateCreditProof?: PrivateCreditProof | null;
 };
 export type SettlementVerdict = "SETTLED" | "PENDING" | "REVERTED" | "MISMATCH" | "NOT_FOUND";
 
@@ -99,14 +118,9 @@ export type SettlementContext = {
   chainId: number;
   mode?: SettlementMode;
   maxRelayerFeeBps?: number;
+  /** Optional explicit Mode A relayer sender allowlist (lowercase 0x addresses). */
+  allowedRelayers?: Set<string> | null;
 };
-
-function receiptTouchesHinkal(receipt: SettlementReceipt): boolean {
-  if (receipt.to && HINKAL_BSC_ADDRESSES.has(receipt.to.toLowerCase())) return true;
-  if (receipt.logEmitters?.some((a) => HINKAL_BSC_ADDRESSES.has(a.toLowerCase()))) return true;
-  if (receipt.transfers.some((t) => HINKAL_BSC_ADDRESSES.has(t.from.toLowerCase()) || HINKAL_BSC_ADDRESSES.has(t.to.toLowerCase()))) return true;
-  return false;
-}
 
 export function evaluateSettlementReceipt(
   item: SettlementItem,
@@ -114,7 +128,6 @@ export function evaluateSettlementReceipt(
   ctx: SettlementContext,
 ): { ok: boolean; verdict: SettlementVerdict; reason?: string; logIndex?: number } {
   if (!receipt.found) return { ok: false, verdict: "NOT_FOUND", reason: "receipt not found yet" };
-  // Chain, sender/contract and finality are checked BEFORE reverted/settled verdicts.
   if (receipt.chainId === null || receipt.chainId !== ctx.chainId) {
     return { ok: false, verdict: "MISMATCH", reason: "receipt chain is missing or does not match payout chain" };
   }
@@ -124,12 +137,18 @@ export function evaluateSettlementReceipt(
 
   const mode: SettlementMode = ctx.mode ?? (item.recipientAddress ? "PRIVATE_SEND_BATCH" : "DEPOSIT_FOR_OTHER");
 
-  // Sender rules BEFORE reverted check:
-  // - Mode B2 (DEPOSIT_FOR_OTHER): submitted directly by treasury -> must match treasuryAddress.
-  // - Mode A / Mode B1: may be relayer-submitted; require valid sender + canonical Hinkal interaction on success.
+  // Sender rules checked BEFORE reverted verdict:
   if (mode === "DEPOSIT_FOR_OTHER") {
     if (ctx.treasuryAddress && receipt.from.toLowerCase() !== ctx.treasuryAddress.toLowerCase()) {
       return { ok: false, verdict: "MISMATCH", reason: "depositForOther sender is not the configured treasury wallet" };
+    }
+  } else if (mode === "PRIVATE_SEND_BATCH") {
+    if (ctx.allowedRelayers && ctx.allowedRelayers.size > 0) {
+      const fromLc = receipt.from.toLowerCase();
+      const isTreasury = ctx.treasuryAddress ? fromLc === ctx.treasuryAddress.toLowerCase() : false;
+      if (!isTreasury && !ctx.allowedRelayers.has(fromLc)) {
+        return { ok: false, verdict: "MISMATCH", reason: "Mode A withdrawal sender is not in the configured Hinkal relayer allowlist" };
+      }
     }
   }
 
@@ -142,8 +161,11 @@ export function evaluateSettlementReceipt(
   if (receipt.confirmations < ctx.requiredConfirmations) {
     return { ok: false, verdict: "PENDING", reason: `only ${receipt.confirmations} confirmations` };
   }
-  if (!receiptTouchesHinkal(receipt)) {
-    return { ok: false, verdict: "MISMATCH", reason: "settlement receipt did not interact with canonical Hinkal contracts" };
+
+  // Every successful settlement MUST directly target a canonical Hinkal contract (blocks attacker multicall spoofing).
+  const directHinkalTarget = receipt.to ? HINKAL_BSC_ADDRESSES.has(receipt.to.toLowerCase()) : false;
+  if (!directHinkalTarget) {
+    return { ok: false, verdict: "MISMATCH", reason: "settlement transaction target (receipt.to) is not a canonical Hinkal contract" };
   }
 
   const token = ctx.tokenAddress.toLowerCase();
@@ -155,8 +177,10 @@ export function evaluateSettlementReceipt(
     }
     const feeBps = ctx.maxRelayerFeeBps ?? DEFAULT_MODE_A_FEE_TOLERANCE_BPS;
     const minNet = amt - (amt * BigInt(feeBps)) / 10_000n;
+    // Transfer MUST originate directly FROM a canonical Hinkal contract to the intended recipient (blocks unrelated transfers).
     const match = receipt.transfers.find((t) => {
       if (t.token.toLowerCase() !== token) return false;
+      if (!HINKAL_BSC_ADDRESSES.has(t.from.toLowerCase())) return false;
       if (t.to.toLowerCase() !== item.recipientAddress!.toLowerCase()) return false;
       if (!/^[0-9]+$/.test(t.amount)) return false;
       const got = BigInt(t.amount);
@@ -166,13 +190,24 @@ export function evaluateSettlementReceipt(
       return {
         ok: false,
         verdict: "MISMATCH",
-        reason: "Mode A withdrawal receipt does not contain a matching Hinkal token transfer to the recipient within fee tolerance",
+        reason: "Mode A receipt does not contain a canonical Hinkal-origin token transfer to the recipient within fee tolerance",
       };
     }
     return { ok: true, verdict: "SETTLED", logIndex: match.logIndex };
   }
 
   if (mode === "DEPOSIT_FOR_OTHER") {
+    if (!item.recipientInfoRaw) {
+      return { ok: false, verdict: "MISMATCH", reason: "Mode B2 item is missing recipientInfoRaw" };
+    }
+    const expectedBinding = hashRecipientInfo(item.recipientInfoRaw);
+    if (!receipt.recipientBindingHash || receipt.recipientBindingHash !== expectedBinding) {
+      return {
+        ok: false,
+        verdict: "MISMATCH",
+        reason: "Mode B2 depositForOther receipt does not cryptographically bind the intended recipientInfoRaw",
+      };
+    }
     const match = receipt.transfers.find((t) => {
       if (t.token.toLowerCase() !== token) return false;
       if (!HINKAL_BSC_ADDRESSES.has(t.to.toLowerCase())) return false;
@@ -190,21 +225,24 @@ export function evaluateSettlementReceipt(
     return { ok: true, verdict: "SETTLED", logIndex: match.logIndex };
   }
 
-  // Mode B1 (PRIVATE_TRANSFER): shielded-to-shielded transfers emit canonical Hinkal commitment logs,
-  // not public ERC-20 Transfer events. Bind settlement identity to the Hinkal contract log index.
+  // Mode B1 (PRIVATE_TRANSFER): fail closed unless an explicit recipient-bound private credit proof is verified.
   if (!item.recipientInfoRaw) {
     return { ok: false, verdict: "MISMATCH", reason: "Mode B1 item is missing recipientInfoRaw" };
   }
-  const logIndex =
-    receipt.hinkalLogIndex !== undefined && receipt.hinkalLogIndex !== null
-      ? receipt.hinkalLogIndex
-      : receipt.transfers.find((t) => HINKAL_BSC_ADDRESSES.has(t.to.toLowerCase()) || HINKAL_BSC_ADDRESSES.has(t.from.toLowerCase()))?.logIndex;
-  if (logIndex === undefined) {
+  const proof = receipt.privateCreditProof;
+  const expectedBinding = hashRecipientInfo(item.recipientInfoRaw);
+  if (
+    !proof ||
+    proof.recipientBindingHash !== expectedBinding ||
+    proof.token.toLowerCase() !== token ||
+    !/^[0-9]+$/.test(proof.amount) ||
+    BigInt(proof.amount) !== amt
+  ) {
     return {
       ok: false,
       verdict: "MISMATCH",
-      reason: "Mode B1 private transfer receipt lacks a canonical Hinkal log index for settlement identity",
+      reason: "Mode B1 private transfer cannot be settled from public logs alone; verified recipient-bound credit proof is required",
     };
   }
-  return { ok: true, verdict: "SETTLED", logIndex };
+  return { ok: true, verdict: "SETTLED", logIndex: proof.logIndex };
 }

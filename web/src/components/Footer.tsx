@@ -4,7 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 
-type Health = { ok: boolean; hinkalAdapter: string };
+type Health = {
+  ok: boolean;
+  pongoMode?: string;
+  hinkalAdapter: string;
+  chainId?: number;
+  chainVerified?: boolean;
+};
 
 export function Footer() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -12,11 +18,25 @@ export function Footer() {
   useEffect(() => {
     fetch("/api/health")
       .then((r) => r.json())
-      .then((j) => setHealth({ ok: !!j.ok, hinkalAdapter: j.hinkalAdapter ?? "?" }))
+      .then((j) =>
+        setHealth({
+          ok: !!j.ok,
+          pongoMode: j.pongoMode,
+          hinkalAdapter: j.hinkalAdapter ?? "?",
+          chainId: j.chainId,
+          chainVerified: j.chainVerified === true,
+        }),
+      )
       .catch(() => setHealth(null));
   }, []);
 
   const operational = health?.ok === true;
+  const liveMainnet =
+    operational &&
+    health?.pongoMode === "production" &&
+    health?.hinkalAdapter === "sdk" &&
+    health?.chainVerified === true &&
+    health?.chainId === 56;
 
   return (
     <footer className="relative z-10 mt-auto border-t border-[#ebae7e]/25 bg-gradient-to-b from-[#0d1c40] via-[#07112b] to-[#050c1f]">
@@ -95,18 +115,18 @@ export function Footer() {
             <div className="rounded-2xl border border-[#8294a8]/25 bg-[#060e24]/80 p-4">
               <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#8294a8]">
                 <span>SETTLEMENT</span>
-                <span className={`pill ${health?.hinkalAdapter === "sdk" ? "pill-ready" : health ? "pill-triaging" : "pill-rejected"}`}>
-                  {health?.hinkalAdapter === "sdk" ? "MAINNET LIVE" : health ? "SIGNER STANDBY" : "…"}
+                <span className={`pill ${liveMainnet ? "pill-ready" : health ? "pill-triaging" : "pill-rejected"}`}>
+                  {liveMainnet ? "MAINNET LIVE" : health ? "SIGNER STANDBY" : "…"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#8294a8] mt-2.5">
                 <span>CHAIN</span>
-                <span className="pill pill-high">BNB 56</span>
+                <span className="pill pill-high">BNB {health?.chainId ?? 56}</span>
               </div>
               <p className="text-[11.5px] font-light mt-3 text-[#8294a8] leading-snug">
-                {health?.hinkalAdapter === "sdk"
-                  ? "Hinkal SDK signer active on BNB Smart Chain mainnet (chain 56)."
-                  : "Preview mode: no live treasury signer attached. Requires HINKAL_ADAPTER=sdk and PONGO_MODE=production for live payouts."}
+                {liveMainnet
+                  ? "Hinkal SDK signer active with RPC-verified BNB Smart Chain mainnet (chain 56)."
+                  : "Preview mode: no RPC-verified mainnet signer attached. Requires PONGO_MODE=production, HINKAL_ADAPTER=sdk, and verified chain 56."}
               </p>
             </div>
           </div>

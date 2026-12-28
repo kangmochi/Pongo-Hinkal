@@ -5,9 +5,9 @@
  * Fail-closed production invariants (P-01 & P-03):
  *  - Requires explicit PONGO_MODE=production, CHAIN_ID=56, durable Postgres DATABASE_URL,
  *    PONGO_DEMO_MODE off, valid 32-byte TREASURY_PRIVATE_KEY, and explicit BNB_RPC_URL.
- *  - Verifies RPC eth_chainId === 56 before any value-moving transaction.
- *  - Mode B1 (PRIVATE_TRANSFER) is fail-closed in SDK production until live shielded
- *    receipt fixtures are verified and PONGO_ENABLE_SDK_MODE_B1=1 is explicitly opted in.
+ *  - Verifies live RPC eth_chainId === 56 in health AND before EVERY read and write call.
+ *  - Mode B1 (PRIVATE_TRANSFER) and Mode B2 (DEPOSIT_FOR_OTHER) fail closed in SDK production
+ *    until recipient-bound commitment proofs are verified against live BSC receipt fixtures.
  */
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -15,7 +15,7 @@ import { ethers } from "ethers";
 import { assertDurableDatabaseUrl, assertProductionChainId, isProductionMode } from "../env";
 import type { FundingEvidence, TransferLog } from "../funding";
 import { HINKAL_BSC_ADDRESSES } from "../funding";
-import type { FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, TokenBalance } from "./types";
+import type { AdapterHealth, FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, TokenBalance } from "./types";
 
 const nodeRequire = createRequire(import.meta.url);
 const NATIVE = "0x0000000000000000000000000000000000000000";
@@ -32,15 +32,29 @@ function loadSdk() {
   return { helpers, ExternalActionId };
 }
 
+function parseRelayerAllowlist(raw = process.env.HINKAL_RELAYER_ADDRESSES): Set<string> | null {
+  if (!raw || !raw.trim()) return null;
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  for (const addr of parts) {
+    if (!/^0x[a-f0-9]{40}$/.test(addr)) {
+      throw new Error(`Invalid address in HINKAL_RELAYER_ADDRESSES: ${addr}`);
+    }
+  }
+  return parts.length ? new Set(parts) : null;
+}
+
 export class SdkHinkalAdapter implements HinkalAdapter {
   readonly kind = "sdk" as const;
   private provider: ethers.JsonRpcProvider;
   private wallet: ethers.Wallet;
   private chainIdNum: number;
-  private rpcChainVerified = false;
+  private allowedRelayers: Set<string> | null;
   private hinkalPromise: Promise<any> | null = null;
 
-  constructor() {
+  constructor(customProvider?: ethers.JsonRpcProvider) {
     // Independent fail-closed guards (P-03) so direct construction can never bypass production invariants.
     if (!isProductionMode()) {
       throw new Error("SdkHinkalAdapter requires explicit PONGO_MODE=production");
@@ -61,19 +75,24 @@ export class SdkHinkalAdapter implements HinkalAdapter {
     }
 
     this.chainIdNum = chainId;
-    this.provider = new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
+    this.allowedRelayers = parseRelayerAllowlist();
+    this.provider = customProvider ?? new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
     this.wallet = new ethers.Wallet(key, this.provider);
   }
 
-  /** Independently verify the RPC reports BSC Mainnet (0x38 = 56) before any value-moving call. */
-  private async assertRpcChain(): Promise<void> {
-    if (this.rpcChainVerified) return;
+  /** Independently query live RPC eth_chainId and require exact match with chain 56 (P-03). */
+  async assertRpcChain(): Promise<number> {
     const rawHex = (await this.provider.send("eth_chainId", [])) as string;
     const reported = Number.parseInt(rawHex, 16);
-    if (reported !== this.chainIdNum) {
+    if (!Number.isSafeInteger(reported) || reported !== this.chainIdNum) {
       throw new Error(`RPC eth_chainId mismatch: expected ${this.chainIdNum}, got ${reported} (${rawHex})`);
     }
-    this.rpcChainVerified = true;
+    return reported;
+  }
+
+  async checkHealth(): Promise<AdapterHealth> {
+    const reported = await this.assertRpcChain();
+    return { chainId: reported, chainVerified: reported === 56 };
   }
 
   private hinkal(): Promise<any> {
@@ -90,6 +109,7 @@ export class SdkHinkalAdapter implements HinkalAdapter {
   }
 
   async quote(chainId: number, token: string, amounts: string[]): Promise<FeeQuote> {
+    await this.assertRpcChain();
     const { ExternalActionId } = loadSdk();
     const h = await this.hinkal();
     const fee = await h.getFeeStructure(chainId, undefined, [token], ExternalActionId.Transact, [], 25n);
@@ -121,32 +141,29 @@ export class SdkHinkalAdapter implements HinkalAdapter {
   }
 
   async getSendStatus(scheduleId: string): Promise<SendStatus> {
+    await this.assertRpcChain();
     const h = await this.hinkal();
     return (await h.checkSendTransactionStatus(scheduleId)) as SendStatus;
   }
 
-  async privateTransfer(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }) {
-    // Fail-closed (P-01): Mode B1 shielded-to-shielded receipts do not expose recipient/amount publicly.
-    // Keep disabled in SDK production until live B1 receipt fixtures are verified and explicitly opted in.
-    if (process.env.PONGO_ENABLE_SDK_MODE_B1 !== "1") {
-      throw new Error(
-        "Mode B1 (PRIVATE_TRANSFER) is disabled in SDK production until live shielded receipt proofs are verified (set PONGO_ENABLE_SDK_MODE_B1=1 to opt in, or use Mode A / Mode B2 DEPOSIT_FOR_OTHER)",
-      );
-    }
-    await this.assertRpcChain();
-    const h = await this.hinkal();
-    const txHash = await h.transfer(args.chainId, [args.token], [BigInt(args.amount)], args.recipientInfoRaw);
-    return { txHash: String(txHash) };
+  async privateTransfer(_args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }): Promise<{ txHash: string }> {
+    // Fail-closed (P-01): Mode B1 shielded transfers do not emit public recipient/amount proofs.
+    // Disabled in SDK production until recipient-bound commitment/viewing-key proofs are implemented and verified.
+    throw new Error(
+      "Mode B1 (PRIVATE_TRANSFER) is disabled in SDK production until recipient-bound shielded credit proofs are verified; use Mode A (PRIVATE_SEND_BATCH)",
+    );
   }
 
-  async depositForOther(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }) {
-    await this.assertRpcChain();
-    const h = await this.hinkal();
-    const tx = await h.depositForOther(args.chainId, [args.token], [BigInt(args.amount)], args.recipientInfoRaw);
-    return { txHash: (tx as ethers.TransactionResponse).hash };
+  async depositForOther(_args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }): Promise<{ txHash: string }> {
+    // Fail-closed (P-01): Mode B2 public deposit receipts do not prove recipientInfoRaw binding without commitment decoding.
+    // Disabled in SDK production until live recipient-binding proofs are implemented and verified.
+    throw new Error(
+      "Mode B2 (DEPOSIT_FOR_OTHER) is disabled in SDK production until recipientInfoRaw commitment binding is verified on live BSC receipts; use Mode A (PRIVATE_SEND_BATCH)",
+    );
   }
 
   async readOnlyBalances(viewingKey: string, chainId: number): Promise<TokenBalance[]> {
+    await this.assertRpcChain();
     const { helpers } = loadSdk();
     const roUseCache = process.env.HINKAL_USE_FILE_CACHE === "1";
     const ro = await helpers.prepareEthersHinkalFromNullifyingKey(this.wallet, viewingKey, {
@@ -176,6 +193,7 @@ export class SdkHinkalAdapter implements HinkalAdapter {
   }
 
   async getTransactionReceipt(txHash: string): Promise<ReceiptStatus> {
+    const verifiedChain = await this.assertRpcChain();
     const [receipt, tx, head] = await Promise.all([
       this.provider.getTransactionReceipt(txHash),
       this.provider.getTransaction(txHash),
@@ -186,12 +204,14 @@ export class SdkHinkalAdapter implements HinkalAdapter {
         found: false,
         success: false,
         confirmations: 0,
-        chainId: this.chainIdNum,
+        chainId: verifiedChain,
         from: tx?.from ?? null,
         to: tx?.to ?? null,
         transfers: [],
         logEmitters: [],
         hinkalLogIndex: null,
+        recipientBindingHash: null,
+        privateCreditProof: null,
       };
     }
     const to = tx?.to ?? null;
@@ -200,28 +220,31 @@ export class SdkHinkalAdapter implements HinkalAdapter {
       found: true,
       success: receipt.status === 1,
       confirmations: Math.max(1, head - receipt.blockNumber + 1),
-      chainId: this.chainIdNum,
+      chainId: verifiedChain,
       from: receipt.from ?? null,
       to,
       transfers: receipt.status === 1 ? this.transfersOf(receipt) : [],
       logEmitters: receipt.logs.map((l) => l.address),
       hinkalLogIndex: hinkalLog ? hinkalLog.index : null,
+      recipientBindingHash: null,
+      privateCreditProof: null,
     };
   }
 
   async getFundingEvidence(txHash: string, _req: { from: string; token: string; minAmount: string }): Promise<FundingEvidence> {
+    const verifiedChain = await this.assertRpcChain();
     const [tx, receipt, head] = await Promise.all([
       this.provider.getTransaction(txHash),
       this.provider.getTransactionReceipt(txHash),
       this.provider.getBlockNumber(),
     ]);
-    if (!tx || !receipt) return { found: false, success: false, confirmations: 0, chainId: this.chainIdNum, from: null, to: null, transfers: [], logEmitters: [] };
+    if (!tx || !receipt) return { found: false, success: false, confirmations: 0, chainId: verifiedChain, from: null, to: null, transfers: [], logEmitters: [] };
     const to = tx.to ?? null;
     return {
       found: true,
       success: receipt.status === 1,
       confirmations: Math.max(1, head - receipt.blockNumber + 1),
-      chainId: this.chainIdNum,
+      chainId: verifiedChain,
       from: tx.from ?? null,
       to,
       transfers: receipt.status === 1 ? this.transfersOf(receipt) : [],
@@ -231,5 +254,9 @@ export class SdkHinkalAdapter implements HinkalAdapter {
 
   getTreasuryAddress(): string | null {
     return this.wallet.address.toLowerCase();
+  }
+
+  getAllowedRelayers(): Set<string> | null {
+    return this.allowedRelayers;
   }
 }

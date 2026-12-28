@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { FundingEvidence } from "../funding";
-import { HINKAL_BSC_ADDRESSES, NATIVE_TOKEN } from "../funding";
-import type { FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, SendStatusValue, TokenBalance } from "./types";
+import type { FundingEvidence, PrivateCreditProof } from "../funding";
+import { HINKAL_BSC_ADDRESSES, NATIVE_TOKEN, hashRecipientInfo } from "../funding";
+import type { AdapterHealth, FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, SendStatusValue, TokenBalance } from "./types";
 
 /**
  * Mock adapter for dev/test without funds. Deterministic:
@@ -14,7 +14,22 @@ export class MockHinkalAdapter implements HinkalAdapter {
   private schedules = new Map<string, { chainId: number; polls: number; recipients: string[]; amounts: string[]; token: string; failLegs: boolean[] }>();
   /** recipient keys whose first leg is forced to fail (test hook: address ending "dead" fails once) */
   private failedOnce = new Set<string>();
-  private txs = new Map<string, { polls: number; token: string; amount: string; to: string; from: string; revert?: boolean; reorgAfter?: number; lateSuccessPolls?: number }>();
+  private txs = new Map<
+    string,
+    {
+      polls: number;
+      token: string;
+      amount: string;
+      to: string;
+      from: string;
+      transferFrom?: string;
+      recipientBindingHash?: string | null;
+      privateCreditProof?: PrivateCreditProof | null;
+      revert?: boolean;
+      reorgAfter?: number;
+      lateSuccessPolls?: number;
+    }
+  >();
   private static TREASURY = "0x" + "70".repeat(20);
   private static HINKAL = Array.from(HINKAL_BSC_ADDRESSES)[0];
 
@@ -22,7 +37,21 @@ export class MockHinkalAdapter implements HinkalAdapter {
     return "0x" + createHash("sha256").update(parts.join("|")).digest("hex");
   }
 
-  private track(txHash: string, meta?: { token: string; amount: string; to: string; from?: string; revert?: boolean; reorgAfter?: number; lateSuccessPolls?: number }): string {
+  private track(
+    txHash: string,
+    meta?: {
+      token: string;
+      amount: string;
+      to: string;
+      from?: string;
+      transferFrom?: string;
+      recipientBindingHash?: string | null;
+      privateCreditProof?: PrivateCreditProof | null;
+      revert?: boolean;
+      reorgAfter?: number;
+      lateSuccessPolls?: number;
+    },
+  ): string {
     if (!this.txs.has(txHash)) {
       this.txs.set(txHash, {
         polls: 0,
@@ -30,6 +59,9 @@ export class MockHinkalAdapter implements HinkalAdapter {
         amount: meta?.amount ?? "0",
         to: meta?.to ?? MockHinkalAdapter.HINKAL,
         from: meta?.from ?? MockHinkalAdapter.TREASURY,
+        transferFrom: meta?.transferFrom,
+        recipientBindingHash: meta?.recipientBindingHash ?? null,
+        privateCreditProof: meta?.privateCreditProof ?? null,
         ...(meta?.revert ? { revert: true } : {}),
         ...(meta?.reorgAfter ? { reorgAfter: meta.reorgAfter } : {}),
         ...(meta?.lateSuccessPolls ? { lateSuccessPolls: meta.lateSuccessPolls } : {}),
@@ -83,6 +115,7 @@ export class MockHinkalAdapter implements HinkalAdapter {
               token: s.token,
               amount: amt,
               to: recipient,
+              transferFrom: MockHinkalAdapter.HINKAL,
               ...(s.failLegs[i] && (amt.endsWith("88") || amt.endsWith("66")) ? { revert: true } : {}),
               ...(amt.endsWith("99") ? { reorgAfter: 2 } : {}),
               ...(s.failLegs[i] && amt.endsWith("66") ? { lateSuccessPolls: 2 } : {}),
@@ -107,13 +140,31 @@ export class MockHinkalAdapter implements HinkalAdapter {
   async privateTransfer(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }) {
     if (!args.recipientInfoRaw) throw new Error("recipientInfoRaw required");
     this.maybeThrowOnce("transfer", args);
-    return { txHash: this.track(MockHinkalAdapter.hash("transfer", String(args.chainId), args.token, args.amount, args.recipientInfoRaw), { token: args.token, amount: args.amount, to: MockHinkalAdapter.HINKAL, from: MockHinkalAdapter.HINKAL }) };
+    const binding = hashRecipientInfo(args.recipientInfoRaw);
+    return {
+      txHash: this.track(MockHinkalAdapter.hash("transfer", String(args.chainId), args.token, args.amount, args.recipientInfoRaw), {
+        token: args.token,
+        amount: args.amount,
+        to: MockHinkalAdapter.HINKAL,
+        from: MockHinkalAdapter.HINKAL,
+        recipientBindingHash: binding,
+        privateCreditProof: { recipientBindingHash: binding, token: args.token, amount: args.amount, logIndex: 0 },
+      }),
+    };
   }
 
   async depositForOther(args: { chainId: number; token: string; amount: string; recipientInfoRaw: string }) {
     if (!args.recipientInfoRaw) throw new Error("recipientInfoRaw required");
     this.maybeThrowOnce("dfo", args);
-    return { txHash: this.track(MockHinkalAdapter.hash("depositForOther", String(args.chainId), args.token, args.amount, args.recipientInfoRaw), { token: args.token, amount: args.amount, to: MockHinkalAdapter.HINKAL }) };
+    const binding = hashRecipientInfo(args.recipientInfoRaw);
+    return {
+      txHash: this.track(MockHinkalAdapter.hash("depositForOther", String(args.chainId), args.token, args.amount, args.recipientInfoRaw), {
+        token: args.token,
+        amount: args.amount,
+        to: MockHinkalAdapter.HINKAL,
+        recipientBindingHash: binding,
+      }),
+    };
   }
 
   async readOnlyBalances(_viewingKey: string, _chainId: number): Promise<TokenBalance[]> {
@@ -133,9 +184,11 @@ export class MockHinkalAdapter implements HinkalAdapter {
       chainId: 56,
       from: t.from,
       to: MockHinkalAdapter.HINKAL,
-      transfers: success ? [{ token: t.token, from: t.from, to: t.to, amount: t.amount, logIndex: 0 }] : [],
+      transfers: success ? [{ token: t.token, from: t.transferFrom ?? t.from, to: t.to, amount: t.amount, logIndex: 0 }] : [],
       logEmitters: success ? [MockHinkalAdapter.HINKAL] : [],
       hinkalLogIndex: success ? 0 : null,
+      recipientBindingHash: success ? (t.recipientBindingHash ?? null) : null,
+      privateCreditProof: success ? (t.privateCreditProof ?? null) : null,
     };
   }
 
@@ -159,5 +212,9 @@ export class MockHinkalAdapter implements HinkalAdapter {
 
   getTreasuryAddress(): string | null {
     return null;
+  }
+
+  async checkHealth(): Promise<AdapterHealth> {
+    return { chainId: 56, chainVerified: false };
   }
 }

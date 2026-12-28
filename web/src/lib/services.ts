@@ -526,6 +526,7 @@ export async function createPayout(
               requiredConfirmations: confirmationsRequired(),
               chainId: program.chainId,
               mode: fi.payout.mode as SettlementMode,
+              allowedRelayers: adapterForRecheck.getAllowedRelayers?.() ?? null,
             });
             if (rcpt.found && rcpt.success && ev.ok) {
               anyReopened = true;
@@ -769,7 +770,7 @@ async function classifyReceipt(
   adapter: ReturnType<typeof getAdapter>,
   item: { id: string; txHash: string | null; recipientAddress: string | null; amount: string; recipientInfoRaw: string | null },
   txHash: string,
-  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number; mode: SettlementMode },
+  ctx: { tokenAddress: string; treasuryAddress: string | null; requiredConfirmations: number; chainId: number; mode: SettlementMode; allowedRelayers?: Set<string> | null },
 ): Promise<LegVerdict> {
   const r = await adapter.getTransactionReceipt(txHash);
   const ev = evaluateSettlementReceipt(item, r, ctx);
@@ -804,6 +805,7 @@ async function recheckTerminalPayout(
     requiredConfirmations: confirmationsRequired(),
     chainId: payout.chainId,
     mode: payout.mode as SettlementMode,
+    allowedRelayers: adapter.getAllowedRelayers?.() ?? null,
   };
   let changed = false;
   let doubleRisk = false;
@@ -850,8 +852,11 @@ export async function pollPayout(id: string, session: SessionInfo) {
   if (!payout.items.length) return privatePayout(payout);
   if (["COMPLETED", "FAILED", "PARTIAL"].includes(payout.status)) return recheckTerminalPayout(payout, session);
 
-  // Quarantined legacy/ambiguous payouts are never auto-dispatched; they stay RECONCILING for evidence-based dual-control.
-  if (payout.dispatchState === "QUARANTINED") return privatePayout(payout);
+  // Quarantined payouts are NEVER auto-dispatched, but if a late Mode A scheduleId or Mode B item txHash
+  // was bound after lease expiry, allow polling to bind relayer leg hashes and verify receipts (P-02).
+  const hasRecoverableEvidence =
+    (payout.mode === "PRIVATE_SEND_BATCH" && !!payout.scheduleId) || payout.items.some((i) => !!i.txHash);
+  if (payout.dispatchState === "QUARANTINED" && !hasRecoverableEvidence) return privatePayout(payout);
   // Crash recovery: intent committed but broadcast never started. ONLY FINANCE may trigger a dispatch.
   if (payout.dispatchState === "PENDING") {
     if (session.role !== "FINANCE") throw forbidden("ROLE_NOT_ALLOWED", "only FINANCE can dispatch a pending payout");
@@ -876,7 +881,9 @@ export async function pollPayout(id: string, session: SessionInfo) {
       await appendApproval(tx, { entityId: id, actorRole: session.role, actorAddress: session.address, action: "PAYOUT_LEASE_EXPIRED_QUARANTINED" });
     });
     payout = await prisma.payout.findUniqueOrThrow({ where: { id }, include: { items: { include: { allocation: true } } } });
-    if (payout.dispatchState === "QUARANTINED" && !payout.items.some((i) => i.txHash)) {
+    const recoverableAfterQuarantine =
+      (payout.mode === "PRIVATE_SEND_BATCH" && !!payout.scheduleId) || payout.items.some((i) => !!i.txHash);
+    if (payout.dispatchState === "QUARANTINED" && !recoverableAfterQuarantine) {
       return privatePayout(payout);
     }
   }
@@ -889,9 +896,11 @@ export async function pollPayout(id: string, session: SessionInfo) {
     requiredConfirmations: need,
     chainId: payout.chainId,
     mode: payout.mode as SettlementMode,
+    allowedRelayers: adapter.getAllowedRelayers?.() ?? null,
   };
   let tracker: { status: string; items: unknown } | undefined;
   let settlementConflict = false;
+  const isQuarantined = payout.dispatchState === "QUARANTINED";
 
   if (payout.mode === "PRIVATE_SEND_BATCH" && payout.scheduleId) {
     let st;
@@ -921,18 +930,18 @@ export async function pollPayout(id: string, session: SessionInfo) {
         // verified matching receipt for the bound hash already proves settlement (late success); otherwise UNKNOWN.
         if (txHash && !item.txHash) await transitionItem(item.id, item.status, { txHash });
         const bound = item.txHash ?? txHash;
-        if (bound && item.txHash) {
+        if (bound) {
           const rc = await classifyReceipt(adapter, item, bound, settlementCtx);
           next = rc.status === "COMPLETED" ? rc : { status: "UNKNOWN" };
         } else {
           next = { status: "UNKNOWN" };
         }
       } else if (leg.status === "completed" || leg.status === "sent_on_chain") {
-        const rc = txHash ? await classifyReceipt(adapter, item, txHash, settlementCtx) : { status: "SENT" as const };
-        // A reverted receipt never marks FAILED automatically (would leave FAILED + activeKey with no resolution path).
-        next = rc.status === "FAILED" ? { status: "UNKNOWN" } : rc;
+        const rc = txHash ? await classifyReceipt(adapter, item, txHash, settlementCtx) : { status: isQuarantined ? ("UNKNOWN" as const) : ("SENT" as const) };
+        // Under quarantine, keep items UNKNOWN (with bound txHash) until receipt proves COMPLETED.
+        next = rc.status === "FAILED" ? { status: "UNKNOWN" } : isQuarantined && rc.status !== "COMPLETED" ? { status: "UNKNOWN" } : rc;
       } else {
-        next = { status: item.status === "SENT" ? "SENT" : "PENDING" };
+        next = { status: isQuarantined ? "UNKNOWN" : item.status === "SENT" ? "SENT" : "PENDING" };
       }
       const moved = await transitionItem(item.id, item.status, {
         status: next.status,
@@ -1044,6 +1053,7 @@ export async function resolvePayoutItem(
       requiredConfirmations: need,
       chainId: payout.chainId,
       mode: payout.mode as SettlementMode,
+      allowedRelayers: adapter.getAllowedRelayers?.() ?? null,
     };
     const ev = evaluateSettlementReceipt(item, receipt, ctx);
     if (input.outcome === "COMPLETED") {

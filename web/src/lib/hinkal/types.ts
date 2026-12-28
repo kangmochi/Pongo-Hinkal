@@ -1,4 +1,4 @@
-import type { FundingEvidence, TransferLog } from "../funding";
+import type { FundingEvidence, PrivateCreditProof, TransferLog } from "../funding";
 
 // Adapter toggle via env: mock (default, no funds) | sdk (BNB mainnet, needs key)
 export type HinkalAdapterKind = "mock" | "sdk";
@@ -28,6 +28,13 @@ export type ReceiptStatus = {
   transfers: TransferLog[];
   logEmitters?: string[];
   hinkalLogIndex?: number | null;
+  recipientBindingHash?: string | null;
+  privateCreditProof?: PrivateCreditProof | null;
+};
+
+export type AdapterHealth = {
+  chainId: number;
+  chainVerified: boolean;
 };
 
 export type FundingRequest = { from: string; token: string; minAmount: string };
@@ -58,4 +65,8 @@ export interface HinkalAdapter {
   getFundingEvidence(txHash: string, req: FundingRequest): Promise<FundingEvidence>;
   /** Payout signer address (SDK) or null when the adapter has no real treasury (mock) */
   getTreasuryAddress(): string | null;
+  /** Optional explicit Mode A relayer allowlist (SDK) or null */
+  getAllowedRelayers?(): Set<string> | null;
+  /** Verify live RPC chain identity (P-03): SDK checks eth_chainId === 56; mock reports chainVerified: false */
+  checkHealth(): Promise<AdapterHealth>;
 }

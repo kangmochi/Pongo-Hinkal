@@ -97,7 +97,7 @@ export default function DashboardPage() {
   const [payoutMode, setPayoutMode] = useState("PRIVATE_SEND_BATCH");
   const [completionTime, setCompletionTime] = useState("");
   const [lastPayout, setLastPayout] = useState<Payout | null>(null);
-  const [adapterKind, setAdapterKind] = useState<"sdk" | "mock" | null>(null);
+  const [liveMainnet, setLiveMainnet] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -105,12 +105,16 @@ export default function DashboardPage() {
         apiCall<{ programs: Program[] }>("/api/programs"),
         apiCall<{ reports: Report[] }>("/api/reports"),
         apiCall<{ payouts: Payout[] }>("/api/payouts"),
-        apiCall<{ hinkalAdapter?: "sdk" | "mock" }>("/api/health").catch(() => ({ hinkalAdapter: undefined })),
+        apiCall<{ ok?: boolean; pongoMode?: string; hinkalAdapter?: string; chainId?: number; chainVerified?: boolean }>("/api/health").catch(
+          (): { ok?: boolean; pongoMode?: string; hinkalAdapter?: string; chainId?: number; chainVerified?: boolean } => ({ ok: false }),
+        ),
       ]);
       setPrograms(p.programs);
       setReports(r.reports);
       setPayouts(pay.payouts);
-      if (h.hinkalAdapter) setAdapterKind(h.hinkalAdapter);
+      setLiveMainnet(
+        h.ok === true && h.pongoMode === "production" && h.hinkalAdapter === "sdk" && h.chainVerified === true && h.chainId === 56,
+      );
       setLoadErr(null);
     } catch (e) {
       setLoadErr((e as Error).message);
@@ -275,16 +279,16 @@ export default function DashboardPage() {
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Treasury signer</p>
             <span
               className={`h-2 w-2 rounded-full ${
-                adapterKind === "sdk" ? "bg-[#6ee7b7] shadow-[0_0_8px_#6ee7b7]" : "bg-[#ebae7e] shadow-[0_0_8px_#ebae7e]"
+                liveMainnet === true ? "bg-[#6ee7b7] shadow-[0_0_8px_#6ee7b7]" : "bg-[#ebae7e] shadow-[0_0_8px_#ebae7e]"
               }`}
             />
           </div>
           <p className="font-editorial text-[26px] mt-3 leading-none text-[#f8f1ea]">
-            {adapterKind === "sdk" ? "Mainnet live" : adapterKind === null ? "Checking…" : "Signer standby"}
+            {liveMainnet === true ? "Mainnet live" : liveMainnet === null ? "Checking…" : "Signer standby"}
           </p>
           <p className="font-mono text-[10px] text-[#8294a8] mt-3">
-            {adapterKind === "sdk" ? (
-              <>HINKAL SDK · <span className="pill pill-ready">BSC 56</span></>
+            {liveMainnet === true ? (
+              <>HINKAL SDK · <span className="pill pill-ready">BSC 56 VERIFIED</span></>
             ) : (
               <>SHIELDED BALANCE · <span className="pill pill-triaging">PREVIEW</span></>
             )}
