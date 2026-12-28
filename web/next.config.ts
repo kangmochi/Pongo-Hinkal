@@ -17,6 +17,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   // @hinkal/common & ethers are loaded dynamically on the server (see src/lib/hinkal/sdk.ts)
   serverExternalPackages: ["@hinkal/common", "ethers"],
+  outputFileTracingIncludes: {
+    "/api/**": ["./node_modules/@hinkal/common/**/*"],
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

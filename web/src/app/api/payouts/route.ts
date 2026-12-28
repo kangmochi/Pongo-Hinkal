@@ -5,6 +5,8 @@ import { createPayoutSchema } from "@/lib/validation";
 import { createPayout, listPayouts } from "@/lib/services";
 import { requireRole, sessionFromRequest } from "@/lib/auth";
 
+export const maxDuration = 60;
+
 export async function GET(req: Request) {
   return handle(async () => {
     enforceRateLimit(req, "payouts:list", 120);

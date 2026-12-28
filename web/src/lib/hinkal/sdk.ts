@@ -10,24 +10,31 @@
  *    until recipient-bound commitment proofs are verified against live BSC receipt fixtures.
  */
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { ethers } from "ethers";
 import { assertDurableDatabaseUrl, assertProductionChainId, isProductionMode, parseStrictBscChainIdHex } from "../env";
 import type { FundingEvidence, TransferLog } from "../funding";
 import { HINKAL_BSC_ADDRESSES } from "../funding";
 import type { AdapterHealth, FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus, TokenBalance } from "./types";
 
-const nodeRequire = createRequire(import.meta.url);
 const NATIVE = "0x0000000000000000000000000000000000000000";
 
-/** Resolve at runtime only (turbopack/webpack must not bundle this SDK). */
+/**
+ * Load @hinkal/common CJS entrypoints via native Node createRequire anchored at process.cwd()/package.json
+ * so neither Turbopack nor webpack rewrites specifiers into numeric bundler module IDs on serverless.
+ */
 function runtimeRequire(id: string): any {
-  return nodeRequire(id);
+  const cwdReq = createRequire(join(process.cwd(), "package.json"));
+  try {
+    return cwdReq(id);
+  } catch {
+    const fileReq = createRequire(import.meta.url);
+    return fileReq(id);
+  }
 }
 
 function loadSdk() {
-  const root = dirname(nodeRequire.resolve("@hinkal/common"));
-  const helpers = runtimeRequire(join(root, "providers", "prepareEthersHinkal.cjs"));
+  const helpers = runtimeRequire("@hinkal/common/providers/prepareEthersHinkal");
   const { ExternalActionId } = runtimeRequire("@hinkal/common");
   return { helpers, ExternalActionId };
 }

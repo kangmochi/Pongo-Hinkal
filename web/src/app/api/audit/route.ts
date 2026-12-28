@@ -4,6 +4,8 @@ import { enforceRateLimit } from "@/lib/ratelimit";
 import { auditSchema } from "@/lib/validation";
 import { auditVerify } from "@/lib/services";
 
+export const maxDuration = 60;
+
 /** POST /api/audit { viewingKey } — key travels in the body, never in a URL/query string. */
 export async function POST(req: Request) {
   return handle(async () => {
