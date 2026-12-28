@@ -9,8 +9,6 @@
  *  - Mode B1 (PRIVATE_TRANSFER) and Mode B2 (DEPOSIT_FOR_OTHER) fail closed in SDK production
  *    until recipient-bound commitment proofs are verified against live BSC receipt fixtures.
  */
-import { createRequire } from "node:module";
-import { join } from "node:path";
 import { ethers } from "ethers";
 import { assertDurableDatabaseUrl, assertProductionChainId, isProductionMode, parseStrictBscChainIdHex } from "../env";
 import type { FundingEvidence, TransferLog } from "../funding";
@@ -20,22 +18,14 @@ import type { AdapterHealth, FeeQuote, HinkalAdapter, ReceiptStatus, SendStatus,
 const NATIVE = "0x0000000000000000000000000000000000000000";
 
 /**
- * Load @hinkal/common CJS entrypoints via native Node createRequire anchored at process.cwd()/package.json
- * so neither Turbopack nor webpack rewrites specifiers into numeric bundler module IDs on serverless.
+ * Load @hinkal/common CJS entrypoints using static string literals so Next.js serverExternalPackages
+ * emits native external Node requires under both Turbopack (Vercel) and webpack (no dynamic expression error).
  */
-function runtimeRequire(id: string): any {
-  const cwdReq = createRequire(join(process.cwd(), "package.json"));
-  try {
-    return cwdReq(id);
-  } catch {
-    const fileReq = createRequire(import.meta.url);
-    return fileReq(id);
-  }
-}
-
 function loadSdk() {
-  const helpers = runtimeRequire("@hinkal/common/providers/prepareEthersHinkal");
-  const { ExternalActionId } = runtimeRequire("@hinkal/common");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const helpers = require("@hinkal/common/providers/prepareEthersHinkal");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { ExternalActionId } = require("@hinkal/common");
   return { helpers, ExternalActionId };
 }
 
