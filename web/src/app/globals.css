@@ -533,14 +533,12 @@
 
   .reveal {
     opacity: 0;
-    transform: translateY(22px);
-    filter: blur(6px);
-    transition: opacity 0.75s var(--ease-standard), transform 0.75s var(--ease-standard), filter 0.75s var(--ease-standard);
+    transform: translateY(14px);
+    transition: opacity 0.45s var(--ease-standard), transform 0.45s var(--ease-standard);
   }
   .reveal.is-visible {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 
   /* Native FAQ details styling */

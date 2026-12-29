@@ -308,8 +308,8 @@ export function PongoProvider({ children }: { children: ReactNode }) {
       {children}
       <CreateProgramModal />
       {authOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#050c1f]/80 backdrop-blur-md p-3" onClick={() => setAuthOpen(false)}>
-          <div className="glass glass-edge w-full max-w-[460px]" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#040a1a]/80 backdrop-blur-md p-4" onClick={() => setAuthOpen(false)}>
+          <div className="w-full max-w-[440px] rounded-[24px] border border-[#ebae7e]/26 bg-[#0a1633]/96 shadow-[0_28px_80px_-16px_rgba(2,6,18,0.95)] overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-[#8294a8]/20 px-5 py-4">
               <p className="font-mono text-xs font-medium uppercase tracking-[0.14em] text-[#ebae7e]">SIGN IN TO PONGO</p>
               <button className="kbtn kbtn-sm px-3!" onClick={() => setAuthOpen(false)} aria-label="Close">✕</button>

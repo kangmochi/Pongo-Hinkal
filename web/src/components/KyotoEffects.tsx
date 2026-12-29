@@ -67,27 +67,35 @@ export function KyotoEffects() {
       scanReveals();
     };
 
+    let scrollRaf = 0;
+    const scheduleScan = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        scanReveals();
+      });
+    };
+
     // Run immediately and after layout settles on client-side route transitions
     scrollToHashAndReveal();
     const rafId = requestAnimationFrame(scrollToHashAndReveal);
-    const t1 = window.setTimeout(scrollToHashAndReveal, 120);
-    const t2 = window.setTimeout(scanReveals, 450);
+    const t1 = window.setTimeout(scrollToHashAndReveal, 90);
 
-    // Belt-and-suspenders: catch any lazily hydrated .reveal nodes
-    const mo = new MutationObserver(() => scanReveals());
+    // Belt-and-suspenders: catch any streamed/hydrated .reveal nodes
+    const mo = new MutationObserver(scheduleScan);
     mo.observe(document.body, { childList: true, subtree: true });
 
     window.addEventListener("hashchange", scrollToHashAndReveal);
-    window.addEventListener("scroll", scanReveals, { passive: true });
+    window.addEventListener("scroll", scheduleScan, { passive: true });
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       window.clearTimeout(t1);
-      window.clearTimeout(t2);
       mo.disconnect();
       if (io) io.disconnect();
       window.removeEventListener("hashchange", scrollToHashAndReveal);
-      window.removeEventListener("scroll", scanReveals);
+      window.removeEventListener("scroll", scheduleScan);
     };
   }, [pathname]);
 

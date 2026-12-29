@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { listPrograms } from "@/lib/services";
 import { fmtUnits, shortAddr } from "@/components/ui";
@@ -18,10 +19,117 @@ const TICKER_ITEMS = [
   "EIP-191 WALLET-SIGNED RBAC",
 ];
 
-export default async function Home() {
+function FeaturedProgramsSkeleton() {
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+        <div>
+          <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
+            Featured <em className="font-editorial-italic text-[#ebae7e]">bounty programs</em>
+          </h2>
+          <p className="mt-2 text-[15px] font-light text-[#8294a8]">
+            Pick a target, review scope &amp; severity tiers, and submit your PoC privately.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="pill pill-high">LOADING POOLS…</span>
+          <CreateProgramCta />
+        </div>
+      </div>
+      <div className="grid md:grid-cols-2 gap-6">
+        {[0, 1].map((i) => (
+          <div key={i} className="glass p-7 h-[220px] animate-pulse" />
+        ))}
+      </div>
+    </>
+  );
+}
+
+async function FeaturedProgramsContent() {
   const programs = await listPrograms({ status: "ACTIVE" });
   const totalPoolWei = programs.reduce((acc, p) => acc + BigInt(p.allocatedBudget), 0n);
 
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+        <div>
+          <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
+            Featured <em className="font-editorial-italic text-[#ebae7e]">bounty programs</em>
+          </h2>
+          <p className="mt-2 text-[15px] font-light text-[#8294a8]">
+            Pick a target, review scope &amp; severity tiers, and submit your PoC privately.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="pill pill-high">TOTAL POOL · {fmtUnits(totalPoolWei.toString(), 18, 2)} USDT</span>
+          <CreateProgramCta />
+        </div>
+      </div>
+
+      {programs.length === 0 ? (
+        <div className="glass p-12 text-center">
+          <p className="font-editorial text-2xl text-[#f8f1ea]">No active programs yet</p>
+          <p className="mt-2 text-sm font-light text-[#8294a8]">
+            Click + CREATE PROGRAM to launch the first confidential bounty pool.
+          </p>
+        </div>
+      ) : (
+        <div className="grid md:grid-cols-2 gap-6">
+          {programs.map((p) => {
+            const scope = p.scope as { name: string; address?: string }[];
+            const tiers = p.rewardTiers as Record<string, string>;
+            return (
+              <Link
+                key={p.id}
+                href={`/programs/${p.id}`}
+                className="glass glass-edge tilt-card p-7 flex flex-col justify-between group"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-editorial text-[28px] leading-tight text-[#f8f1ea] group-hover:text-[#ebae7e] transition-colors">
+                        {p.name}
+                      </h3>
+                      <p className="font-mono text-[11.5px] text-[#8294a8] mt-1">/{p.slug}</p>
+                    </div>
+                    <span className="pill pill-ready">ACTIVE</span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 mt-5">
+                    {scope.slice(0, 3).map((s) => (
+                      <span key={s.name} className="pill pill-low">
+                        {s.name}
+                      </span>
+                    ))}
+                    {scope.length > 3 && <span className="pill pill-low">+{scope.length - 3}</span>}
+                  </div>
+                </div>
+
+                <div className="mt-7 flex items-end justify-between gap-2 pt-5 border-t border-[#8294a8]/20">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Max bounty</p>
+                    <p className="font-editorial text-[34px] leading-none text-[#ebae7e] mt-1.5">
+                      {fmtUnits(tiers.CRITICAL ?? "0", 18, 2)}{" "}
+                      <span className="font-mono text-xs text-[#8294a8]">USDT</span>
+                    </p>
+                  </div>
+                  <div className="text-right font-mono text-[11px] text-[#8294a8]">
+                    <p>{shortAddr(p.ownerWallet)}</p>
+                    <p className="mt-0.5 text-[#f8f1ea]/80">
+                      {p.reportCount} report{p.reportCount === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function Home() {
   return (
     <div>
       {/* HERO — 100svh Umbra One Editorial in Kyoto Dusk */}
@@ -114,80 +222,9 @@ export default async function Home() {
             <span className="hidden sm:inline">LIVE ON NEON POSTGRES</span>
           </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-4 mb-10 reveal">
-            <div>
-              <h2 className="font-editorial text-[36px] sm:text-[50px] leading-[1.1] tracking-[-0.02em]">
-                Featured <em className="font-editorial-italic text-[#ebae7e]">bounty programs</em>
-              </h2>
-              <p className="mt-2 text-[15px] font-light text-[#8294a8]">
-                Pick a target, review scope &amp; severity tiers, and submit your PoC privately.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="pill pill-high">TOTAL POOL · {fmtUnits(totalPoolWei.toString(), 18, 2)} USDT</span>
-              <CreateProgramCta />
-            </div>
-          </div>
-
-          {programs.length === 0 ? (
-            <div className="glass p-12 text-center reveal">
-              <p className="font-editorial text-2xl text-[#f8f1ea]">No active programs yet</p>
-              <p className="mt-2 text-sm font-light text-[#8294a8]">
-                Click + CREATE PROGRAM to launch the first confidential bounty pool.
-              </p>
-            </div>
-          ) : (
-            <div className="grid md:grid-cols-2 gap-6 reveal">
-              {programs.map((p) => {
-                const scope = p.scope as { name: string; address?: string }[];
-                const tiers = p.rewardTiers as Record<string, string>;
-                return (
-                  <Link
-                    key={p.id}
-                    href={`/programs/${p.id}`}
-                    className="glass glass-edge tilt-card p-7 flex flex-col justify-between group"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="font-editorial text-[28px] leading-tight text-[#f8f1ea] group-hover:text-[#ebae7e] transition-colors">
-                            {p.name}
-                          </h3>
-                          <p className="font-mono text-[11.5px] text-[#8294a8] mt-1">/{p.slug}</p>
-                        </div>
-                        <span className="pill pill-ready">ACTIVE</span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-2 mt-5">
-                        {scope.slice(0, 3).map((s) => (
-                          <span key={s.name} className="pill pill-low">
-                            {s.name}
-                          </span>
-                        ))}
-                        {scope.length > 3 && <span className="pill pill-low">+{scope.length - 3}</span>}
-                      </div>
-                    </div>
-
-                    <div className="mt-7 flex items-end justify-between gap-2 pt-5 border-t border-[#8294a8]/20">
-                      <div>
-                        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Max bounty</p>
-                        <p className="font-editorial text-[34px] leading-none text-[#ebae7e] mt-1.5">
-                          {fmtUnits(tiers.CRITICAL ?? "0", 18, 2)}{" "}
-                          <span className="font-mono text-xs text-[#8294a8]">USDT</span>
-                        </p>
-                      </div>
-                      <div className="text-right font-mono text-[11px] text-[#8294a8]">
-                        <p>{shortAddr(p.ownerWallet)}</p>
-                        <p className="mt-0.5 text-[#f8f1ea]/80">
-                          {p.reportCount} report{p.reportCount === 1 ? "" : "s"}
-                        </p>
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
+          <Suspense fallback={<FeaturedProgramsSkeleton />}>
+            <FeaturedProgramsContent />
+          </Suspense>
         </div>
       </section>
 
