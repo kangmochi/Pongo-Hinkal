@@ -1,56 +1,44 @@
-# Pongo — UI/UX Design Brief (HUNTBOOK prompt adaptation)
+# Pongo — UI/UX Design Brief (Kyoto Dusk)
 
-Status: **built in Stage 3** (see `docs/STAGE3-UI.md` for the result; final adjustments: dummy Leaderboard, no Researcher toggle, footer Network status).
+Status: **deployed live on BNB Smart Chain Mainnet** (`https://pongo-hinkal.vercel.app`) — evolved from the Stage 3 functional prototype into the final **Kyoto Dusk** institutional editorial interface.
 
-## 1. Identity
+## 1. Identity & Visual System
 
-- Name: **PONGO** — *Confidential Bug Bounty & Security Payouts on BNB Chain, powered by Hinkal*.
-- Style: **Retro Hacker Zine x Hand-Drawn Ink** (same as the mockup): cream paper `#F6F2E9` + 24px graph grid, `2.5px` ink borders, `4px 4px 0 #111` hard shadows, 8–12px radii, press-down `translate(3px,3px)`. Light mode only — no dark gradients, glassmorphism or blur.
-- Palette: Ink `#111111`, Paper `#F6F2E9`, Paper-2 `#EDE7DA`, Acid Lime `#B8FF57` (primary CTA, READY/PAID), Butter Yellow `#FFD93D` (money highlight, TRIAGING/EMBARGOED), Coral Red `#FF5E5B` (CRITICAL, errors, active embargo), Electric Blue `#5CA4FF` (MEDIUM, links), ink-outline for LOW.
-- Type (`next/font/google`): **Archivo Black** display, **Space Grotesk** body, **JetBrains Mono** for report IDs, wallet addresses, hashes and token amounts. Logo: top-hat gorilla from Nes (`web/public/pongo-logo.png`).
-- Doodles: hand-made ink-line SVGs — bug, magnifying glass, key, shield, "PAID PRIVATELY!" starburst, stars & curved arrows. Doodles only in header/cards/empty states/badges; data tables stay clean.
-- Privacy signature: private amounts render as black **redaction bars** (reveal toggle) — never invented numbers.
+- Name: **PONGO** — *Confidential Web3 Bug Bounty & Private Security Payout Infrastructure on BNB Smart Chain Mainnet (`chainId: 56`), powered by Hinkal Protocol*.
+- Aesthetic: **Kyoto Dusk** — quiet twilight luxury for high-stakes institutional security operations. Deep twilight indigo canvas (`#0A1633` → `#1E3D6E`), slate blue-grey typography accents (`#8294A8`), warm peach dusk highlights (`#EBAE7E`), persimmon CTA accents (`#E66C27`), and subtle 16px generative digit-field textures.
+- Typography (`next/font/google`): **Instrument Serif** (editorial display & italic emphasis), **Inter** (clean UI body), and **JetBrains Mono** (report IDs, wallet addresses, BscScan tx hashes, chain telemetry, and USDT amounts).
+- Brand mark: Pongo mascot (`web/public/pongo-logo.png`, favicon `web/src/app/icon.png`) and Kyoto Dusk GitHub banner (`assets/brand/banner-github.jpg`).
+- Privacy-by-design presentation:
+  - Unpublished reports (`SUBMITTED`, `TRIAGING`, `EMBARGOED`, `READY`) render as masked confidential rows (`HIDDEN`, `-` reward) for anonymous viewers.
+  - No fake metrics, no hardcoded balances, and no dummy leaderboards — every figure comes live from PostgreSQL or verified on-chain Hinkal RPC reads.
 
-## 2. Navigation (sticky, inside the zine browser frame)
+## 2. Global Navigation & Footer
 
-- PONGO logo + ink bug icon; links: `Home`, `Programs`, `Dashboard`, `Audit`, `Privacy Model`.
-- Right: **Connect Wallet** (lime, chunky) + secondary `+ Create Program` (outline). Without an EVM wallet the connect button falls back to a demo address.
-- Mobile: hamburger -> cream paper drawer with ink borders.
+- **Header (`Nav.tsx`):** `PONGO` mark + links (`Home`, `Programs`, `Dashboard`, `Audit`, `Privacy Model`) + EIP-191 **Sign In** (MetaMask / injected EVM wallet; demo quick-sign-in is strictly hidden unless `PONGO_DEMO_MODE=1`) + **+ Create Program** button.
+- **Footer (`Footer.tsx`):** Brand statement, Platform & Resources links (pointing to `https://github.com/kangmochi/Pongo-Hinkal`), and live **Network Status** telemetry backed by `GET /api/health` (`MAINNET LIVE` only when `ok === true`, `pongoMode === "production"`, `hinkalAdapter === "sdk"`, and `chainVerified === true` on BSC `56`).
 
-## 3. Pages mapped to Stage 2 API
+## 3. Core Routes
 
 ### A. Landing `/`
-1. Split hero: headline **"Break Things. Get Paid. Leak Nothing."** + subcopy + CTAs `EXPLORE PROGRAMS` (lime) and `OPEN CONSOLE` (outline); right: SVG CRT monitor + magnifying glass over a bug + halftone + `BUG FOUND!` sticker.
-2. Marquee strip with honest claims: `PRIVATE PAYOUTS VIA HINKAL • BNB SMART CHAIN (CHAIN 56) • MODE A PRIVATE SEND BATCH • MODE B SHIELDED BALANCE • VIEWING KEY SELECTIVE DISCLOSURE • APP-LAYER EMBARGO`.
-3. How It Works — 4 cards: `01 Pick a Program` -> `02 Submit PoC` -> `03 Triaged & Embargoed` -> `04 Paid Privately`.
-4. Featured Programs from `GET /api/programs`: name, scope chips, max bounty (`rewardTiers.CRITICAL`, mono), open detail.
-5. **Privacy Model & Limits** panel (yellow sticky-note style): "What's hidden" vs "Honest limits" from the blueprint §5.
+1. **Hero & Settlement Console Preview (`UmbraLandingSections.tsx`):** Headline *"Break Things. Get Paid. Leak Nothing"*, live operational status pill, primary CTAs (`Explore Programs`, `Open Console`), and a labelled **Settlement Preview** card (Hinkal Mode A flow + payout receipt & embargo card).
+2. **How It Works & Live Programs:** 4-stage lifecycle (`Pick a Program → Submit PoC → Triaged & Embargoed → Paid Privately`) + live active bounty programs grid from `GET /api/programs` (`Hyperion Vaults`, `Aegis Yield Finance`, `Kestrel Bridge`, `Veloce Protocol`) with fractional 2-decimal USDT tiers and budgets.
+3. **Privacy Model & Honest Limits (`PrivacyModel.tsx`):** Clear side-by-side matrix separating cryptographic guarantees (*What is hidden*) from explicit operational boundaries (*Honest limits*).
 
-### B. Programs `/programs/[id]`
-- Program header (name, owner wallet mono, budget pool bar, status), Scope cards, Reward Tiers table with colored pills, **Submit Report** form (title, severity, PoC summary, payout choice `Fresh public BNB address` = PUBLIC_ROUTING / `Hinkal shielded balance` = SHIELDED_BALANCE, recipient address or raw recipientInfoRaw with a never-trim warning), inline validation, success card with mono report ID.
-- Public report list on the page never shows `recipientInfoRaw`.
+### B. Program Detail `/programs/[id]`
+- Program header (title, owner wallet, allocated / committed / remaining USDT pool bar, status, `ActivateProgramButton` for `PENDING_FUNDING` programs).
+- Scope chips, 4-tier severity matrix (`CRITICAL` → `LOW`), **Submit Report** form (`PUBLIC_ROUTING` fresh BNB address; Mode B fail-closed in production), and public disclosure table (default-deny masked for unpublished reports; `PAID` reports disclosed with title and severity).
 
-### C. Dashboard `/dashboard` — Protocol Console
-1. KPI row: **Private Balance** (redaction bar + Reveal, shield icon, honest `MOCK ADAPTER` pill when mock), **Bounty Pool allocated**, **Queue** (triaging / embargoed / ready), **BUG FOUND! comic card**.
-2. 68/32 layout: left = **Triage & Embargo Queue** (search + severity pills, status pills with embargo countdown, checkbox on READY reports; click row -> detail drawer with PoC, recipient, approval_logs, role actions Start Triage / Embargo + releaseAt / Release / Early Release + reason / Reject); right = **Leaderboard (dummy for now, per Nes)**, **Payout Executor** (select ready reports, mode A/B, optional `txCompletionTime`, `EXECUTE PAYOUT` -> scheduleId card + `POLL STATUS` live tracker + `PAID!` starburst), Programs Status card, Recent Payouts.
-3. Demo role switch (`SECURITY_LEAD` / `FINANCE`) sent as `x-actor-role`, clearly labelled demo auth.
+### C. Protocol Console `/dashboard`
+- **KPI row:** Live **Total Allocated Pool**, **Settled Privately** (`COMPLETED` payouts only), **Active Queue** (`triaging + embargoed + ready`), and live **Network / SDK Health** indicator.
+- **Triage & Embargo Queue:** Search, severity filter pills, embargo countdowns, report detail drawer (PoC, Finder/Triager EIP-191 split editor, approval trail, dual-control role actions: `START_TRIAGE`, `EMBARGO`, `RELEASE`, `EARLY_RELEASE`, `REJECT`).
+- **Payout Executor:** Select `READY` reports, inspect Mode A (`PRIVATE_SEND_BATCH`) settlement quote, execute via Hinkal Core (`depositAndWithdraw`), poll & cryptographically verify canonical on-chain `Transfer` receipts (`POLL / VERIFY RECEIPT`), and review recent payouts with direct BscScan links.
 
-### D. Audit `/audit`
-- Viewing key input (`0x` + 64 hex, validated), `VERIFY READ-ONLY`, `READ-ONLY · CANNOT SPEND` stamp, private balances table + public payout ledger from `GET /api/audit?viewingKey=`; honest MOCK note in mock mode.
+### D. Selective Disclosure Audit `/audit`
+- Accepts a Hinkal read-only viewing key (`0x` + 64 hex chars, submitted via `POST /api/audit` body — never in URL query strings).
+- Enforces strict verification states (`FORMAT_VALID` / `INITIALIZED` / `BALANCES_VERIFIED` / `RPC UNVERIFIED · READ FAILED`) and renders verified shielded balances (currently **`4.50 USDT` `BALANCES_VERIFIED`** on BSC Mainnet) alongside the public payout ledger without ever granting spend capability.
 
-### E. Global footer
-- 3px ink top border, `#EDE7DA` background, 4 columns: brand + `POWERED BY HINKAL` / `BNB CHAIN · 56` stamps; Platform links; Resources links; **Network status** box (adapter mock/sdk from `/api/health`, chain 56). Bottom bar: `© 2026 PONGO // BUILT ON BNB CHAIN × HINKAL` + `● API OPERATIONAL` pill.
+## 4. Tech Stack
 
-## 4. Consistency & accessibility
-
-- One token set (colors, radii, shadows, spacing); consistent severity/status pills across pages.
-- Buttons: lime = primary, outline = secondary, coral = destructive. All have press-down + visible focus ring.
-- Tables: mono uppercase headers, 2px ink row borders, horizontal scroll on mobile.
-- Zine toasts for API success/errors; motion respects `prefers-reduced-motion`; text contrast >= 4.5:1; touch targets >= 44px; modals close on Esc.
-- All numbers come from the API (no invented metrics); empty states get a doodle + honest copy.
-
-## 5. Tech
-
-- Next.js 16 App Router + Tailwind CSS v4 (`@theme` tokens in `globals.css`), fonts via `next/font/google`.
-- Data from the Stage 2 API routes (`/api/programs`, `/api/reports`, `/api/payouts`, `/api/audit`, `/api/health`); client components for interactions.
-- No heavy UI dependencies; inline SVG doodles. Checked at 390px and 1440px in a real browser.
+- Next.js 16 App Router (`next build --webpack` for native CJS external loading of `@hinkal/common`), React 19, TypeScript (strict), Tailwind CSS v4.
+- Prisma 6 + Neon PostgreSQL (`Serializable` transactions + PostgreSQL advisory locks) in production; SQLite for local unit/E2E runs.
+- Verified with `55/55` Vitest unit/security/race tests, `150/150` E2E API assertions, and live headless Chrome verification across desktop and mobile viewports.

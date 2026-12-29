@@ -1,67 +1,39 @@
-# Stage 3 — Logic-to-UI Integration (results)
+# Stage 3 — UI/UX Integration & Kyoto Dusk Production Interface
 
-Status: **done** — the 4 blueprint pages run on the Stage 2 API in a *Retro Hacker Zine x Hand-Drawn Ink* style with the Pongo gorilla logo. Verification: clean `next build`, 15 unit tests, 30 E2E API assertions, **11/11 UI smoke** via Chrome CDP (real browser clicks/typing), desktop 1440px + mobile 390px screenshots in `docs/shots/`.
+Status: **complete & live on BNB Smart Chain Mainnet** (`https://pongo-hinkal.vercel.app`).
 
-## Pages (blueprint §6)
+The initial Stage 3 functional integration wired all 4 blueprint routes to the Stage 2 API; following the Stage 4 security audit (`P-01`–`P-06`, `X-01`–`X-06`), the interface was elevated to the final **Kyoto Dusk** institutional design system and verified live against production BSC Mainnet (`chainId: 56`).
 
-| Route | Contents |
+## Routes
+
+| Route | Capabilities |
 | --- | --- |
-| `/` | Landing + Explore: "Break Things. Get Paid. Leak Nothing." hero + CRT/bug illustration, honest marquee, 4-step How It Works, **Featured bounty programs** grid from the DB, **Privacy Model & Limits** panel, **+ Create Program** modal (`POST /api/programs`). |
-| `/programs/[id]` | Program detail: budget pool (allocated/committed/remaining + bar), Scope, Reward Tiers table (4 severities), **Submit Report** form (severity, PoC, payout Mode A fresh public address / Mode B Hinkal shielded + raw `recipientInfoRaw`), public report table (never shows `recipientInfoRaw`). |
-| `/dashboard` | Protocol Console: KPI (Private Balance redaction+reveal, Bounty Pool, Queue, BUG FOUND comic card), **Triage & Embargo Queue** (search + severity pills, status pills + embargo countdown, checkbox on READY reports), **detail drawer** (PoC, recipient, approval_logs, role actions: Start Triage / Embargo + releaseAt / Release / Early Release + reason / Reject), sidebar **Leaderboard (temporary dummy)**, **Payout Executor** (mode A/B, `txCompletionTime`, execute -> `scheduleId` + **Poll Status** live tracker), Recent Payouts, Programs Status. Demo role switch (`SECURITY_LEAD` / `FINANCE`) sent via the `x-actor-role` header. |
-| `/audit` | Viewing key verifier: validate 0x+64 hex -> `GET /api/audit`, `READ-ONLY · CANNOT SPEND` stamp, private balances table + public payout ledger. |
+| `/` | Landing & Explore: Kyoto Dusk hero, labelled Settlement Preview console, 4-step workflow, live active bounty programs grid (`GET /api/programs`), **Privacy Model & Honest Limits** matrix, and **+ Create Program** modal (`POST /api/programs`). |
+| `/programs/[id]` | Program detail: allocated/committed/remaining USDT pool bar (2-decimal precision), scope chips, severity reward tiers, **Submit Report** form (`PUBLIC_ROUTING` with fresh BNB address guidance), and default-deny public report table (never exposes `recipientInfoRaw` or unpublished titles/severities). |
+| `/dashboard` | Protocol Console: live KPI cards (Allocated Pool, Settled Privately, Active Queue, Mainnet SDK Health), **Triage & Embargo Queue** with detail drawer (PoC, Finder/Triager EIP-191 split configuration, SHA-256 approval trail, role-gated transitions), **Payout Executor** (Mode A `PRIVATE_SEND_BATCH` live; Mode B disabled fail-closed in production), receipt polling (`POLL / VERIFY RECEIPT`), and recent payouts with BscScan links. |
+| `/audit` | Selective Disclosure Verifier: validates `0x` + 64-hex viewing key via `POST /api/audit`, displays `READ-ONLY · CANNOT SPEND` status and strict RPC verification badge (`BALANCES_VERIFIED` for live `4.50 USDT` shielded treasury), plus public payout ledger. |
 
-Global: sticky zine nav (Home, Programs, Dashboard, Audit, Privacy Model + Connect Wallet + Create Program + mobile hamburger), 4-column footer (brand + stamps, Platform, Resources, **Network status** from `/api/health`), zine toasts, create-program modal.
+## Security & Truthful UI Guarantees (Closed in Stage 4)
 
-## Visual system (from the HUNTBOOK mockup + prompt, adapted)
+- **EIP-191 wallet sessions only in production:** `POST /api/auth/nonce` + `POST /api/auth/verify` with `HttpOnly` signed cookies (`PongoProvider.tsx`). Demo role shortcuts exist only when `PONGO_DEMO_MODE=1` is explicitly set in local/CI test environments.
+- **No fabricated financial data (`P-05`):** Removed all placeholder leaderboards, hardcoded balances, and mock top-up stubs. All program pools, settled totals (`COMPLETED` payouts only), and health badges come exclusively from live API and verified RPC responses.
+- **Default-deny confidentiality (`P-04`, `X-05`):** Anonymous viewers see masked confidential rows (`HIDDEN`, `-`) for `SUBMITTED`, `TRIAGING`, `EMBARGOED`, and `READY` reports; only `PAID` reports disclose title and severity.
+- **Strict mainnet badge predicate (`P-03`):** `Footer.tsx`, `dashboard/page.tsx`, and `audit/page.tsx` display mainnet live badges only when `/api/health` (or `/api/audit`) confirms `production`, `sdk`, `chainId === 56`, and `chainVerified === true`.
 
-- Cream paper `#F6F2E9` + 24px grid, `2.5px` ink borders, `4px 4px 0 #111` hard shadows, press-down buttons, 8–12px radii. Light mode only.
-- Palette: lime `#B8FF57` (CTA, READY/PAID), butter `#FFD93D` (money highlight, TRIAGING/EMBARGOED), coral `#FF5E5B` (CRITICAL, errors), sky `#5CA4FF` (MEDIUM), ink `#111`.
-- Fonts via `next/font/google` (self-hosted at build): **Archivo Black** display, **Space Grotesk** body, **JetBrains Mono** for data/IDs/addresses/hashes.
-- Logo asset: `web/public/pongo-logo.png` (top-hat gorilla from Nes) + favicon `web/src/app/icon.png`. Inline SVG doodles (CRT+bug+magnifier+starburst, bug, shield, coin, trophy, crown, curved arrow, stars) in `src/components/Doodles.tsx`.
-- Private amounts render as redaction bars (reveal toggle) — never fake numbers; an honest `MOCK ADAPTER` pill shows in mock mode.
+## Verification Evidence
 
-## Adaptations from the default HUNTBOOK prompt
+- `npm test` → **55/55** Vitest unit, security, and dispatch-race tests pass (`web/test/domain.test.ts` + `web/test/dispatch-race.test.ts`).
+- `npm run build` → clean `next build --webpack` with 0 TypeScript errors.
+- `bash scripts/run-e2e.sh` → **150/150** API E2E assertions pass.
+- `node scripts/ui-smoke.mjs` → automated Chrome CDP end-to-end UI flow (sign-in, Mode A payout + receipt verification, RBAC role gate, report submission, read-only viewing-key audit).
+- Live production verification on `https://pongo-hinkal.vercel.app` across `/`, `/programs/[id]`, `/dashboard`, and `/audit` with 0 console errors and 0 HTTP errors.
 
-| Default prompt | In Pongo |
-| --- | --- |
-| HUNTBOOK brand | PONGO + gorilla logo |
-| Nav Home/Dashboard/Targets/Reports/Leaderboard | Home, Programs, Dashboard, Audit, Privacy Model |
-| $18,900 / 94% success metrics | Real API data; no invented metrics |
-| Leaderboard | **Dummy, per Nes' instruction** (labelled "dummy data"), replaced when an indexer exists |
-| + NEW REPORT modal | Report submit lives on `/programs/[id]` (per blueprint); modal is **+ Create Program** |
-| Newsletter footer | **Network status** box (adapter mock/sdk + chain 56 from `/api/health`) |
-| Separate Targets/Reports pages | Not built — the blueprint has only 4 routes |
-
-## Verification evidence
-
-- `npx next build` -> 4 pages + 12 API routes, clean TS.
-- `npx vitest run` -> 15/15 pass.
-- E2E API (`scripts/e2e-api.ts`) -> 30/30 assertions (log `docs/evidence/stage2-api-e2e.log`).
-- **UI smoke** (`scripts/ui-smoke.mjs`, Chrome CDP, real clicks/typing):
-  1. dashboard loads, READY checkboxes render, select report, click EXECUTE PAYOUT -> Mode A `PENDING` + `scheduleId`, POLL STATUS -> `COMPLETED`;
-  2. click row -> detail drawer, FINANCE rejected on START_TRIAGE (error toast), switch role SECURITY_LEAD -> START_TRIAGE succeeds;
-  3. landing -> click program card -> fill form -> SUBMIT REPORT -> "Report saved";
-  4. `/audit` enter viewing key -> `KEY ACCEPTED` + ledger.
-  Log: `docs/evidence/stage3-ui-smoke.log` (11/11 PASS).
-- Screenshots: `docs/shots/{home,dashboard,program,audit}-desktop.png` & `{home,dashboard,program}-mobile.png` (manually reviewed with vision: no clipping/overlap; tables scroll horizontally at 390px).
-
-## How to run
+## How to Run Locally
 
 ```bash
-cd web && npm install
-cp .env.example .env && npx prisma db push
-npx tsx prisma/seed.ts        # 2 showcase programs
-npx tsx prisma/demo-data.ts   # optional: 8 demo reports + 1 completed payout
-npm run build && npm start -- -p 3000
-# UI smoke (needs a fresh demo DB + Chrome CDP on :9223):
-node scripts/ui-smoke.mjs
+cd web && npm ci
+cp .env.example .env
+npx prisma generate && npx prisma db push
+npm test
+npm run build && npm start
 ```
-
-## Honest limitations
-
-1. Connect Wallet uses `window.ethereum` (EIP-1193) when present; without a wallet it falls back to a demo address (`...DEMO`) so the console stays usable. No wallet-signed session/signature verification yet, and the console role is a demo switch (Stage 4 audit).
-2. In mock mode the Private Balance card shows `0.00 USDT` + MOCK stamp; real numbers appear only with `HINKAL_ADAPTER=sdk`.
-3. Leaderboard is dummy; Recent Payouts uses real data.
-4. The footer `GitHub Repo` link is still `https://github.com` (update once the public repo exists).
-5. Queue and ledger tables scroll horizontally on mobile (by design).

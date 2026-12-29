@@ -8,6 +8,7 @@ node_modules/
 .hinkal-cache*.json
 poc/.hinkal-cache*.json
 poc/poc-live-result-*.json
+poc/poc-mode-a-result-*.json
 # build / os
 .next/
 dist/
