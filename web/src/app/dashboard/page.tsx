@@ -319,13 +319,13 @@ export default function DashboardPage() {
 
         <div className="glass p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Bounty pool allocated</p>
-          <p className="font-editorial text-[34px] mt-3 leading-none text-[#ebae7e]">{fmtUnits(counts.pool, 18, 0)}</p>
+          <p className="font-editorial text-[34px] mt-3 leading-none text-[#ebae7e]">{fmtUnits(counts.pool, 18, 2)}</p>
           <p className="font-mono text-[11px] text-[#8294a8] mt-2.5">USDT across {programs.length} programs</p>
         </div>
 
         <div className="glass p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8294a8]">Active queue</p>
-          <p className="font-editorial text-[34px] mt-3 leading-none text-[#f8f1ea]">{counts.inTriage + counts.embargoed}</p>
+          <p className="font-editorial text-[34px] mt-3 leading-none text-[#f8f1ea]">{counts.inTriage + counts.embargoed + counts.ready}</p>
           <p className="font-mono text-[11px] text-[#8294a8] mt-2.5">
             {counts.inTriage} triaging · {counts.embargoed} embargoed · {counts.ready} ready
           </p>
@@ -352,7 +352,7 @@ export default function DashboardPage() {
             <h2 className="font-editorial text-2xl text-[#f8f1ea]">Triage &amp; embargo queue</h2>
             <div className="flex items-center gap-2 flex-wrap">
               <input
-                className="kinput w-[190px]! py-1.5! text-[12px] font-mono"
+                className="kinput w-[210px]! py-1.5! text-[12px] font-mono"
                 placeholder="Search report / program…"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -449,7 +449,7 @@ export default function DashboardPage() {
                             )}
                           </td>
                           <td className="font-mono text-[12px] font-medium whitespace-nowrap text-[#ebae7e]">
-                            {r.embargoed ? "-" : <>{fmtUnits(reward, 18, 0)} <span className="text-[10px] text-[#8294a8]">USDT</span></>}
+                            {r.embargoed || !r.severity ? "-" : <>{fmtUnits(reward, 18, 2)} <span className="text-[10px] text-[#8294a8]">USDT</span></>}
                           </td>
                         </tr>
                       );
