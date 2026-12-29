@@ -714,6 +714,7 @@ function ReportDetail({
   setAllocations: (id: string, allocations: { role: string; amount: string; recipientAddress?: string; recipientInfoRaw?: string; recipientSignature?: string }[]) => void;
   programName?: string;
 }) {
+  const { activeProvider } = usePongo();
   const [releaseAt, setReleaseAt] = useState(localDatetime(24 * 60));
   const [reason, setReason] = useState("");
   const [finalSeverity, setFinalSeverity] = useState(report.severity ?? "HIGH");
@@ -746,7 +747,7 @@ function ReportDetail({
     if (triAmt > 0n) {
       const needsProof = !!report.reporterAddress && triagerAddr.toLowerCase() !== report.reporterAddress.toLowerCase();
       if (needsProof) {
-        const eth = (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
+        const eth = activeProvider ?? (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
         if (!eth) {
           alert("Connect a wallet for the triager address to sign its allocation proof");
           return;
