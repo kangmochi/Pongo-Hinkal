@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { CreateProgramModal } from "./CreateProgramModal";
 
 export type Role = "SECURITY_LEAD" | "FINANCE" | "USER";
@@ -76,7 +76,31 @@ function inferLegacyWalletName(p: EthProvider): string {
 function safeDataIcon(icon?: string): string | undefined {
   if (!icon || typeof icon !== "string") return undefined;
   const trimmed = icon.trim();
-  return /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/i.test(trimmed) ? trimmed : undefined;
+  if (!trimmed) return undefined;
+
+  // Some extensions announce raw <svg ...> markup without a data: URI prefix.
+  if (/^<svg[\s>]/i.test(trimmed)) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`;
+  }
+
+  // Normalize unencoded inline SVG data URIs (raw '#' hex colors truncate data URIs in browsers).
+  const svgInline = trimmed.match(/^data:image\/svg\+xml(?:;charset=[^,;]+|;utf8)?,(.*)$/i);
+  if (svgInline && !/;base64,/i.test(trimmed)) {
+    const body = svgInline[1];
+    if (body.includes("<svg") || body.includes("#")) {
+      const encoded = body.includes("<svg") ? encodeURIComponent(body) : body.replace(/#/g, "%23");
+      return `data:image/svg+xml;charset=utf-8,${encoded}`;
+    }
+    return trimmed;
+  }
+
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif|x-icon|vnd\.microsoft\.icon|svg\+xml)[;,]/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^blob:/i.test(trimmed)) {
+    return trimmed;
+  }
+  return undefined;
 }
 
 function utf8ToHex(text: string): string {
@@ -108,6 +132,8 @@ export function PongoProvider({ children }: { children: ReactNode }) {
   const [legacyWallets, setLegacyWallets] = useState<DiscoveredWallet[]>([]);
   const [activeProvider, setActiveProvider] = useState<EthProvider | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [brokenIcons, setBrokenIcons] = useState<Record<string, boolean>>({});
+  const connectSeqRef = useRef(0);
 
   const scanWallets = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -176,7 +202,15 @@ export function PongoProvider({ children }: { children: ReactNode }) {
   }, [scanWallets]);
 
   useEffect(() => {
-    if (authOpen) scanWallets();
+    if (authOpen) {
+      // Clear any stale stalled connecting state when reopening the wallet modal (e.g. Switch Wallet).
+      connectSeqRef.current += 1;
+      setConnectingId(null);
+      scanWallets();
+    } else {
+      connectSeqRef.current += 1;
+      setConnectingId(null);
+    }
   }, [authOpen, scanWallets]);
 
   // Prefer EIP-6963 discovered wallets when available (prevents multi-wallet window.ethereum collisions);
@@ -203,21 +237,48 @@ export function PongoProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Clicking the currently stalled wallet cancels that attempt immediately.
+      if (connectingId === target.id) {
+        connectSeqRef.current += 1;
+        setConnectingId(null);
+        return;
+      }
+
+      const seq = ++connectSeqRef.current;
+      const isCurrent = () => connectSeqRef.current === seq;
+
       setConnectingId(target.id);
       try {
         const eth = target.provider;
+
+        // When switching accounts inside the already-active wallet, invite the wallet's account selector if supported.
+        if (session && activeProvider && eth === activeProvider) {
+          try {
+            await eth.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
+          } catch (permErr) {
+            const pe = permErr as { code?: number; message?: string } | undefined;
+            if (pe?.code === 4001 || /user rejected|user denied|cancelled|canceled/i.test(pe?.message ?? "")) {
+              throw permErr;
+            }
+            // Ignore unsupported method errors and continue directly to eth_requestAccounts.
+          }
+        }
+        if (!isCurrent()) return;
+
         const accs = (await eth.request({ method: "eth_requestAccounts" })) as string[];
+        if (!isCurrent()) return;
         const address = accs?.[0];
         if (!address) throw new Error("no account");
 
         try {
           const chain = (await eth.request({ method: "eth_chainId" })) as string;
-          if (chain && chain.toLowerCase() !== "0x38") {
-            toast("info", "Wallet is not on BNB Smart Chain (chain 56) — sign-in still works, payouts use chain 56");
+          if (isCurrent() && chain && chain.toLowerCase() !== "0x38") {
+            toast("info", "Wallet is not on BNB Smart Chain (chain 56) - sign-in still works, payouts use chain 56");
           }
         } catch {
           // Non-blocking: some wallets restrict eth_chainId before unlock; sign-in still proceeds.
         }
+        if (!isCurrent()) return;
 
         const nonceRes = await fetch("/api/auth/nonce", {
           method: "POST",
@@ -225,6 +286,7 @@ export function PongoProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({ address }),
         });
         const nonceJson = await nonceRes.json();
+        if (!isCurrent()) return;
         if (!nonceRes.ok) throw new Error(nonceJson.error ?? "nonce failed");
 
         let signature: string;
@@ -238,6 +300,7 @@ export function PongoProvider({ children }: { children: ReactNode }) {
           // Some mobile/injected providers require hex-encoded UTF-8 payloads for personal_sign.
           signature = (await eth.request({ method: "personal_sign", params: [utf8ToHex(nonceJson.message), address] })) as string;
         }
+        if (!isCurrent()) return;
 
         const verRes = await fetch("/api/auth/verify", {
           method: "POST",
@@ -245,6 +308,7 @@ export function PongoProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({ address, nonce: nonceJson.nonce, signature }),
         });
         const verJson = await verRes.json();
+        if (!isCurrent()) return;
         if (!verRes.ok) throw new Error(verJson.error ?? "verify failed");
 
         setActiveProvider(eth);
@@ -252,12 +316,16 @@ export function PongoProvider({ children }: { children: ReactNode }) {
         setAuthOpen(false);
         toast("ok", `Signed in as ${verJson.role} via ${target.name}`);
       } catch (e) {
-        toast("err", formatWalletError(e, target.name));
+        if (isCurrent()) {
+          toast("err", formatWalletError(e, target.name));
+        }
       } finally {
-        setConnectingId(null);
+        if (isCurrent()) {
+          setConnectingId(null);
+        }
       }
     },
-    [toast, wallets],
+    [activeProvider, connectingId, session, toast, wallets],
   );
 
   const demoSignIn = useCallback(
@@ -311,8 +379,17 @@ export function PongoProvider({ children }: { children: ReactNode }) {
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#040a1a]/80 backdrop-blur-md p-4" onClick={() => setAuthOpen(false)}>
           <div className="w-full max-w-[440px] rounded-[24px] border border-[#ebae7e]/26 bg-[#0a1633]/96 shadow-[0_28px_80px_-16px_rgba(2,6,18,0.95)] overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-[#8294a8]/20 px-5 py-4">
-              <p className="font-mono text-xs font-medium uppercase tracking-[0.14em] text-[#ebae7e]">SIGN IN TO PONGO</p>
-              <button className="kbtn kbtn-sm px-3!" onClick={() => setAuthOpen(false)} aria-label="Close">✕</button>
+              <p className="font-mono text-xs font-medium uppercase tracking-[0.14em] text-[#ebae7e]">
+                {session ? "SWITCH WALLET · PONGO" : "SIGN IN TO PONGO"}
+              </p>
+              <button
+                type="button"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#8294a8]/25 bg-[#12244d]/70 text-xs text-[#8294a8] hover:border-[#ebae7e]/50 hover:text-[#f8f1ea] transition-colors"
+                onClick={() => setAuthOpen(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
             </div>
             <div className="p-5 grid gap-4">
               <p className="text-[13.5px] font-light leading-relaxed text-[#f8f1ea]/80">
@@ -336,19 +413,27 @@ export function PongoProvider({ children }: { children: ReactNode }) {
                   <div className="grid gap-2 max-h-[260px] overflow-y-auto pr-0.5">
                     {wallets.map((w) => {
                       const busy = connectingId === w.id;
-                      const disabled = connectingId !== null;
+                      const showIcon = !!w.icon && !brokenIcons[w.id];
                       return (
                         <button
                           key={w.id}
                           type="button"
-                          disabled={disabled}
                           onClick={() => signInWithWallet(w)}
-                          className="flex items-center justify-between gap-3 rounded-2xl border border-[#8294a8]/25 bg-[#0d1c3d]/70 px-4 py-3 text-left transition-all hover:border-[#ebae7e]/60 hover:bg-[#1e3d6e]/45 disabled:opacity-60"
+                          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-all ${
+                            busy
+                              ? "border-[#ebae7e]/65 bg-[#1e3d6e]/65"
+                              : "border-[#8294a8]/25 bg-[#0d1c3d]/70 hover:border-[#ebae7e]/60 hover:bg-[#1e3d6e]/45"
+                          }`}
                         >
                           <span className="flex items-center gap-3 min-w-0">
-                            {w.icon ? (
+                            {showIcon ? (
                               // eslint-disable-next-line @next/next/no-img-element
-                              <img src={w.icon} alt="" className="h-6 w-6 rounded-md object-contain shrink-0" />
+                              <img
+                                src={w.icon}
+                                alt=""
+                                onError={() => setBrokenIcons((b) => ({ ...b, [w.id]: true }))}
+                                className="h-6 w-6 rounded-md object-contain shrink-0"
+                              />
                             ) : (
                               <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[#ebae7e]/40 bg-[#060e24] font-mono text-[11px] font-medium text-[#ebae7e] shrink-0">
                                 {w.name.slice(0, 1).toUpperCase()}
@@ -357,7 +442,7 @@ export function PongoProvider({ children }: { children: ReactNode }) {
                             <span className="text-[14px] font-medium text-[#f8f1ea] truncate">{w.name}</span>
                           </span>
                           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#ebae7e] shrink-0">
-                            {busy ? "SIGNING…" : "CONNECT →"}
+                            {busy ? "CANCEL" : "CONNECT →"}
                           </span>
                         </button>
                       );
@@ -366,7 +451,6 @@ export function PongoProvider({ children }: { children: ReactNode }) {
                   {eip6963Wallets.length > 0 && defaultLegacyEth && (
                     <button
                       type="button"
-                      disabled={connectingId !== null}
                       onClick={() =>
                         signInWithWallet({
                           id: "legacy:default",
@@ -408,11 +492,11 @@ export function PongoProvider({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
-      <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-[340px]">
+      <div className="fixed bottom-4 right-4 z-[80] flex flex-col gap-2 max-w-[340px]">
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`glass px-4 py-2.5 font-mono text-[11px] border ${
+            className={`rounded-2xl bg-[#0a1633]/96 backdrop-blur-xl px-4 py-2.5 font-mono text-[11px] border shadow-2xl ${
               t.kind === "err"
                 ? "border-[#e66c27]/70 text-[#ff9e66]"
                 : t.kind === "ok"
