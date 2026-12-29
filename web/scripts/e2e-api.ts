@@ -178,10 +178,10 @@ async function main() {
   ok(payA.status === 201 && payA.json.payout.status === "PENDING" && payA.json.payout.items.length === 2, "Mode A payout: PENDING with 2 split items", payA.json);
   ok(["NOTHING_TO_PAY", "ALREADY_PAID"].includes((await api("POST", "/api/payouts", { programId, reportIds: [rHigh.id], mode: "PRIVATE_SEND_BATCH" }, finS.token)).json.code), "second payout while items are ACTIVE → 409 (idempotent guard)");
   let poll: any;
-  for (let i = 0; i < 3; i++) poll = await api("POST", `/api/payouts/${payA.json.payout.id}/poll`, undefined, finS.token);
-  ok(poll.json.payout.status === "PENDING" && poll.json.payout.items.every((x: any) => x.status === "SENT"), "after 3 polls legs sent, receipt conf 1/2 → SENT, not final", poll.json);
+  for (let i = 0; i < 2; i++) poll = await api("POST", `/api/payouts/${payA.json.payout.id}/poll`, undefined, finS.token);
+  ok(poll.json.payout.status === "PENDING", "after 2 polls relayer legs still processing → PENDING, not final", poll.json);
   poll = await api("POST", `/api/payouts/${payA.json.payout.id}/poll`, undefined, finS.token);
-  ok(poll.json.payout.status === "COMPLETED" && poll.json.payout.items.every((x: any) => x.status === "COMPLETED"), "poll 4x → matching receipt transfer + confirmations → COMPLETED", poll.json);
+  ok(poll.json.payout.status === "COMPLETED" && poll.json.payout.items.every((x: any) => x.status === "COMPLETED"), "poll 3x → P-02 receipt matching + confirmations → COMPLETED", poll.json);
   ok((await api("GET", `/api/reports/${rHigh.id}`, undefined, leadS.token)).json.report.status === "PAID", "report PAID only after all split items completed");
 
   const payB = await api("POST", "/api/payouts", { programId, reportIds: [rB.id], mode: "DEPOSIT_FOR_OTHER" }, finS.token);
@@ -284,8 +284,10 @@ async function main() {
   let pPoll2: any;
   for (let i = 0; i < 4; i++) pPoll2 = await api("POST", `/api/payouts/${pPayId(payP2)}/poll`, undefined, finS.token);
   ok(pPoll2.json.payout.status === "COMPLETED" && (await api("GET", `/api/reports/${p1}`, undefined, leadS.token)).json.report.status === "PAID", "split fully paid after retry → report PAID", pPoll2.json);
-  const progPDetail = await api("GET", `/api/programs/${progP}`);
-  ok(BigInt(progPDetail.json.program.budget.committed) === 888n, "budget committed = 600 + 288 (reverted attempt excluded)", progPDetail.json.program.budget);
+  const progPDetail = await api("GET", `/api/programs/${progP}`, undefined, finS.token);
+  ok(BigInt(progPDetail.json.program.budget.committed) === 888n, "staff sees budget committed = 600 + 288 (reverted attempt excluded)", progPDetail.json.program.budget);
+  const progPPub = await api("GET", `/api/programs/${progP}`);
+  ok(BigInt(progPPub.json.program.budget.committed) === 288n, "X-05: anonymous view counts only COMPLETED payouts (excludes PARTIAL payout)", progPPub.json.program.budget);
 
   // ---------- F-04/F-05: ambiguous Mode B broadcast → UNKNOWN/RECONCILING → staff resolve → retry ----------
   const progU = await mkProgram("unknown", { LOW: "777" }, "777");
@@ -306,7 +308,7 @@ async function main() {
   const r1 = await mkReady(progR, otherS.token, { severity: "LOW", payoutMode: "PUBLIC_ROUTING", recipientAddress: other.address });
   const payR = await api("POST", "/api/payouts", { programId: progR, reportIds: [r1], mode: "PRIVATE_SEND_BATCH" }, finS.token);
   let rPoll: any;
-  for (let i = 0; i < 4; i++) rPoll = await api("POST", `/api/payouts/${pPayId(payR)}/poll`, undefined, finS.token);
+  for (let i = 0; i < 3; i++) rPoll = await api("POST", `/api/payouts/${pPayId(payR)}/poll`, undefined, finS.token);
   ok(rPoll.json.payout.status === "COMPLETED", "reorg test payout completes first (2 confirmations)", rPoll.json);
   const rReportPaid = await api("GET", `/api/reports/${r1}`, undefined, leadS.token);
   ok(rReportPaid.json.report.status === "PAID", "report PAID before reorg", rReportPaid.json.report);
