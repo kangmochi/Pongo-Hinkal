@@ -76,7 +76,7 @@ function inferLegacyWalletName(p: EthProvider): string {
 function safeDataIcon(icon?: string): string | undefined {
   if (!icon || typeof icon !== "string") return undefined;
   const trimmed = icon.trim();
-  return /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);/i.test(trimmed) ? trimmed : undefined;
+  return /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/i.test(trimmed) ? trimmed : undefined;
 }
 
 function utf8ToHex(text: string): string {

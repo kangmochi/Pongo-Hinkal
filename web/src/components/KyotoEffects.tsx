@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
+import { usePathname } from "next/navigation";
 
 export function KyotoEffects() {
+  const pathname = usePathname();
+
   // Deterministic 16px cryptographic digits matrix for Kyoto Dusk (04/20)
   const digits = useMemo(() => {
     let out = "";
@@ -14,28 +17,79 @@ export function KyotoEffects() {
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const fine = window.matchMedia("(pointer: fine)").matches;
+    const observed = new WeakSet<Element>();
+    let io: IntersectionObserver | null = null;
 
-    // 1. Scroll reveal via IntersectionObserver
-    const reveals = Array.from(document.querySelectorAll<HTMLElement>(".reveal"));
-    if (reduced || !("IntersectionObserver" in window)) {
-      reveals.forEach((el) => el.classList.add("is-visible"));
-    } else {
-      const io = new IntersectionObserver(
+    const show = (el: Element) => {
+      el.classList.add("is-visible");
+      if (io) io.unobserve(el);
+    };
+
+    if (!reduced && "IntersectionObserver" in window) {
+      io = new IntersectionObserver(
         (entries) => {
           for (const e of entries) {
-            if (e.isIntersecting) {
-              e.target.classList.add("is-visible");
-              io.unobserve(e.target);
-            }
+            if (e.isIntersecting) show(e.target);
           }
         },
-        { threshold: 0.12, rootMargin: "0px 0px -40px 0px" },
+        { threshold: 0.02, rootMargin: "0px 0px 80px 0px" },
       );
-      reveals.forEach((el) => io.observe(el));
-      return () => io.disconnect();
     }
-  }, []);
+
+    const scanReveals = () => {
+      const vh = window.innerHeight || 900;
+      document.querySelectorAll<HTMLElement>(".reveal:not(.is-visible)").forEach((el) => {
+        if (reduced || !io) {
+          show(el);
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        // Immediately reveal anything already in or above the viewport (e.g. after #programs hash jump)
+        if (rect.top <= vh + 120) {
+          show(el);
+          return;
+        }
+        if (!observed.has(el)) {
+          observed.add(el);
+          io.observe(el);
+        }
+      });
+    };
+
+    const scrollToHashAndReveal = () => {
+      const rawHash = window.location.hash;
+      if (rawHash && rawHash.length > 1) {
+        const target = document.getElementById(decodeURIComponent(rawHash.slice(1)));
+        if (target) {
+          target.scrollIntoView({ behavior: "auto", block: "start" });
+        }
+      }
+      scanReveals();
+    };
+
+    // Run immediately and after layout settles on client-side route transitions
+    scrollToHashAndReveal();
+    const rafId = requestAnimationFrame(scrollToHashAndReveal);
+    const t1 = window.setTimeout(scrollToHashAndReveal, 120);
+    const t2 = window.setTimeout(scanReveals, 450);
+
+    // Belt-and-suspenders: catch any lazily hydrated .reveal nodes
+    const mo = new MutationObserver(() => scanReveals());
+    mo.observe(document.body, { childList: true, subtree: true });
+
+    window.addEventListener("hashchange", scrollToHashAndReveal);
+    window.addEventListener("scroll", scanReveals, { passive: true });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      mo.disconnect();
+      if (io) io.disconnect();
+      window.removeEventListener("hashchange", scrollToHashAndReveal);
+      window.removeEventListener("scroll", scanReveals);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -90,7 +144,7 @@ export function KyotoEffects() {
       if (raf) cancelAnimationFrame(raf);
       tiltHandlers.forEach((fn) => fn());
     };
-  }, []);
+  }, [pathname]);
 
   return (
     <>

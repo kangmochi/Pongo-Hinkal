@@ -79,6 +79,8 @@ const finDisabled = await evalJs(`(() => { const b=[...document.querySelectorAll
 check(finDisabled === true, "FINANCE session sees START TRIAGE disabled (server also enforces 403)");
 
 // ---------- 4. Sign out, sign in as SECURITY_LEAD, run triage ----------
+await evalJs(`(() => { const b=[...document.querySelectorAll('button')].find(x => (x.getAttribute('title')||'').includes('open wallet menu')); if(b) b.click(); })()`);
+await sleep(300);
 await evalJs(`(() => { const b=[...document.querySelectorAll('button')].find(x => (x.getAttribute('title')||'').includes('click to sign out')); b.click(); })()`);
 await sleep(1200);
 check(await evalJs("document.body.innerText.includes('STAFF SIGN-IN REQUIRED')"), "sign out returns to anonymous view");
